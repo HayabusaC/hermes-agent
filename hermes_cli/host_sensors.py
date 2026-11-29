@@ -90,9 +90,7 @@ def _local_cpu_percent() -> float | None:
         prev = _prev_stat
         _prev_stat = (busy, total)
     if prev is not None and total > prev[1]:
-        pct = round(
-            max(0.0, min(100.0, 100.0 * (busy - prev[0]) / (total - prev[1]))), 1
-        )
+        pct = round(max(0.0, min(100.0, 100.0 * (busy - prev[0]) / (total - prev[1]))), 1)
     return pct
 
 
@@ -157,11 +155,7 @@ def _local_cpu_model() -> str | None:
                 continue
             if key in named:
                 return value
-            if (
-                key == "model"
-                and numbered is None
-                and any(ch.isalpha() for ch in value)
-            ):
+            if key == "model" and numbered is None and any(ch.isalpha() for ch in value):
                 numbered = value
         if numbered:
             return numbered
@@ -170,11 +164,7 @@ def _local_cpu_model() -> str | None:
         try:
             done = subprocess.run(
                 ["sysctl", "-n", "machdep.cpu.brand_string"],
-                capture_output=True,
-                text=True,
-                timeout=2,
-                check=False,
-            )
+                capture_output=True, text=True, timeout=2, check=False)
             name = done.stdout.strip()
             if name:
                 return name
@@ -186,9 +176,8 @@ def _local_cpu_model() -> str | None:
             import winreg
 
             with winreg.OpenKey(
-                winreg.HKEY_LOCAL_MACHINE,
-                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
-            ) as key:
+                    winreg.HKEY_LOCAL_MACHINE,
+                    r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
                 name, _ = winreg.QueryValueEx(key, "ProcessorNameString")
             if isinstance(name, str) and name.strip():
                 return name.strip()
@@ -229,8 +218,8 @@ def read_host_sensors(ttl_s: float = _CACHE_TTL_S) -> dict[str, Any]:
     """Fresh-enough CPU / thermal / fan facts, or ``{}`` when nothing can be read.
 
     Keys: ``cpu_util_percent``, ``load1``, ``cpu_mhz``, ``cpu_temp_c``, ``fan_rpm``,
-    ``cores``, ``cpu_model`` and ``source`` (``"host"`` for the drop file, ``"local"``
-    for in-process probing). Cached for ``ttl_s`` so a 5 s status-bar poll costs one probe.
+    ``cores``, ``cpu_model`` and ``source`` (``"host"`` for the drop file, ``"local"`` for
+    in-process probing). Cached for ``ttl_s`` so a 5 s status-bar poll costs one probe.
     """
     global _cache
     now = time.monotonic()

@@ -867,9 +867,10 @@ def _extend_by_evidence(agent: Any, window: Any, end: float) -> float:
 
     Only the OpenAI-spec floor is an assumption; a declared or proven Anthropic tier is the provider's
     own eviction schedule and is left alone. The evidence comes from real hits recorded in
-    ``prompt_cache_routes`` (the second-longest observed gap), so a route that answered 25 h after the
-    last touch reports warm for 25 h instead of 30 minutes — which also keeps a prune or an offload
-    from discarding a prefix that is still cached (it would pay a full-price rewrite).
+    ``prompt_cache_routes`` (the longest confirmed gap, discounted), so a route that answered 25 h
+    after the last touch reports warm for about that long instead of 30 minutes — which also keeps a
+    prune or an offload from discarding a prefix that is still cached (it would pay a full-price
+    rewrite). The figure is re-read on every call, so it tracks the route as it is used.
     """
     if getattr(window, "reason", None) != _SPEC_FLOOR_REASON or not _observed_warmth_enabled():
         return end

@@ -52,9 +52,9 @@ def test_a_a_route_that_never_reads_back_is_learned_no_cache_and_loses_its_marke
     assert learned_window(_agent("openai/gpt-5.6-luna"), (_T0 + 1800, 1800.0), False) == ((_T0 + 1800, 1800.0), None)
 
 
-def test_observed_warm_span_needs_two_hits_and_takes_the_second_longest(home, monkeypatch):
-    """The extension floor is evidence: the longest pause this route is known to have survived, taken
-    as the second-longest gap so one outlier cannot define it."""
+def test_observed_warm_span_needs_two_hits_and_confirms_the_long_one(home, monkeypatch):
+    """The extension floor is evidence, re-read on every call: a longer hit moves it, and an
+    unconfirmed outlier does not."""
     monkeypatch.setattr(routes.time, "time", lambda: _T0)
     route = ("nous", _NOUS, "deepseek-v4", False)
     assert routes.route_warm_span(*route) is None  # nothing learned yet
@@ -63,8 +63,17 @@ def test_observed_warm_span_needs_two_hits_and_takes_the_second_longest(home, mo
     assert routes.route_warm_span(*route) is None  # one hit is not a claim
 
     _obs("deepseek-v4", explicit=False, read=3000, write=5, gap=25 * 3600, tier=1800)
-    # 25 h is the longest, 6 h the second longest: that is what a route is known to survive.
+    # 25 h is unconfirmed (6 h is far below half of it): the proven 6 h stands.
     assert routes.route_warm_span(*route) == 6 * 3600
+
+    # A third hit at 30 h confirms the 25 h one; the claim moves to 80 % of the longest seen.
+    _obs("deepseek-v4", explicit=False, read=3000, write=5, gap=30 * 3600, tier=1800)
+    assert routes.route_warm_span(*route) == pytest.approx(0.8 * 30 * 3600)
+
+    # One anomalous long entry among short ones never becomes the claim.
+    _obs("odd-route", explicit=False, read=3000, write=5, gap=1 * 3600, tier=1800)
+    _obs("odd-route", explicit=False, read=3000, write=5, gap=100 * 3600, tier=1800)
+    assert routes.route_warm_span("nous", _NOUS, "odd-route", False) == 1 * 3600
 
     # The explicit entry is a different route: an implicit hit teaches it nothing.
     assert routes.route_warm_span("nous", _NOUS, "deepseek-v4", True) is None

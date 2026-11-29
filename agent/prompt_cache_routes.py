@@ -248,18 +248,24 @@ def _rule(entry: dict[str, Any], tier_s: Optional[float]) -> Optional[str]:
     return None
 
 
-#: Two hits are the minimum for a claim: the second-longest gap is used, so one outlier that a route
-#: happened to keep longer never defines the floor. A week is the store's own expiry — past it the
-#: fact is gone anyway.
+#: Two hits are the minimum for a claim, and a long observation only counts when a second hit lands
+#: within this share of it — one anomalous entry a route happened to keep cannot define the floor.
+#: A week is the store's own expiry; past it the fact is gone anyway.
 _SPAN_MIN_HITS = 2
+_SPAN_CONFIRM_SHARE = 0.5
+#: The longest confirmed observation is discounted this much: it is the best case ever SEEN, and the
+#: estimate should sit below the ceiling it proves rather than on it.
+_SPAN_DISCOUNT = 0.8
 _SPAN_CAP_S = 7 * 24 * 3600
 
 
 def observed_warm_span(entry: dict[str, Any]) -> Optional[float]:
-    """The longest pause this route was SEEN to survive, in seconds, or None.
+    """How long this route is known to stay warm, in seconds, or None until it is knowable.
 
-    The second-longest hit gap: one lucky outlier cannot define the claim, and the number is a lower
-    bound by construction (the prefix was still warm after that pause, not merely before it).
+    Read from the store on every call (no memo), so the answer tracks the route as it is used: each
+    longer hit moves ``longest_hit``, and the estimate moves with it. It stays evidence, never a
+    bet — the longest gap counts only when a second hit confirms it is not one anomalous entry, and
+    that gap is discounted so the figure sits under the ceiling the hit actually proved.
     """
     gaps = sorted(
         (float(g) for g in entry.get("hit_gaps") or () if isinstance(g, (int, float)) and not isinstance(g, bool)),
@@ -267,7 +273,10 @@ def observed_warm_span(entry: dict[str, Any]) -> Optional[float]:
     )
     if len(gaps) < _SPAN_MIN_HITS:
         return None
-    span = gaps[1]
+    # ``longest_hit`` outlives the gap list's trim, so a big gap that scrolled out of it still counts.
+    longest = max([float(entry.get("longest_hit") or 0.0), gaps[0]])
+    confirmed = gaps[1]
+    span = _SPAN_DISCOUNT * longest if confirmed >= _SPAN_CONFIRM_SHARE * longest else confirmed
     return span if 0 < span <= _SPAN_CAP_S else None
 
 

@@ -118,10 +118,14 @@ def test_an_automatic_cache_reports_the_longest_pause_the_route_was_seen_to_surv
     assert prompt_cache_warm_until(agent) == 2_800.0  # 30 m from the last touch, nothing learned
 
     _seed_hits("deepseek", "https://api.deepseek.com/v1", "deepseek-v4", (6 * 3600, 25 * 3600))
-    assert prompt_cache_warm_until(agent) == 1_000.0 + 6 * 3600
+    assert prompt_cache_warm_until(agent) == 1_000.0 + 6 * 3600  # 25 h unconfirmed, 6 h proven
     # A read moves the window on, and the evidence rides with it from the new touch.
     _turn(agent, request, usage, sent_at=2_000.0, monkeypatch=monkeypatch)
     assert prompt_cache_warm_until(agent) == 2_000.0 + 6 * 3600
+
+    # The estimate is learned, not fixed: one more long hit confirms the 25 h one and it moves.
+    _seed_hits("deepseek", "https://api.deepseek.com/v1", "deepseek-v4", (30 * 3600,))
+    assert prompt_cache_warm_until(agent) == 2_000.0 + 0.8 * 30 * 3600
 
 
 def test_a_proven_anthropic_tier_is_the_providers_own_schedule_and_is_not_extended(monkeypatch):

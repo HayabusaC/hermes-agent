@@ -24,6 +24,11 @@ _READ = 120_000
 @pytest.fixture(autouse=True)
 def priced(monkeypatch):
     monkeypatch.setattr(pcw.PromptCacheWarmer, "_pricing", lambda self: _OPUS)
+    # Replay keep-alives ship disabled (``warmer.REPLAY_KEEPALIVE_ENABLED``): these
+    # tests drive the arm points on purpose, so they switch the mechanism back on.
+    import agent.prompt_cache_lifecycle.warmer as warmer_mod
+
+    monkeypatch.setattr(warmer_mod, "REPLAY_KEEPALIVE_ENABLED", True)
 
 
 @contextmanager

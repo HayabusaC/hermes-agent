@@ -42,6 +42,15 @@ logger = logging.getLogger(__name__)
 WARM_BUDGET = 3
 #: Why a session warms no more after its keep-alives missed on its route.
 WARMING_DISABLED = "prompt cache warming disabled for session: keep-alive missed"
+
+#: Replay keep-alives are OFF on this deployment. Measured over the whole install (state.db usage rows
+#: task='cache_warm', plus every retained log): not one refresh was ever sent. Both routes in use are
+#: un-warmable by construction — the DeepSeek route cannot bound a replay's output (it would pay for a
+#: full reply) and Codex speaks the responses API, which has no bounded replay — so every arm attempt
+#: ended in a "warming stopped" line. The switch is this constant and nothing else: the two arm points
+#: below return before constructing a warmer, so no timer, no request, no accounting. Flip it to True
+#: to re-enable; the controller itself is untouched and still fully covered by its own tests.
+REPLAY_KEEPALIVE_ENABLED = False
 #: Consecutive real misses (same upstream, nothing read back) that end warming for the session: the first
 #: is retried, since one stray miss is routing noise more often than a cache that dies early.
 REAL_MISSES_TO_STOP = 2
@@ -1101,7 +1110,7 @@ def prompt_cache_warming_disabled(agent: Any) -> bool:
 def start_prompt_cache_warming(agent: Any, api_kwargs: Any, response: Any) -> None:
     """Called once per successful provider response with the request that produced it, after
     the response was folded into the prompt-cache clock."""
-    if not isinstance(api_kwargs, dict):
+    if not REPLAY_KEEPALIVE_ENABLED or not isinstance(api_kwargs, dict):
         return
     try:
         get_prompt_cache_warmer(agent).start(api_kwargs, response)
@@ -1117,7 +1126,7 @@ def fold_reply(agent: Any, fold: Callable[[], Any]) -> Any:
 
 def start_in_flight_prompt_cache_warming(agent: Any, api_kwargs: Any) -> None:
     """Called as a turn-loop request goes out (after its attempt is stamped on the clock)."""
-    if not isinstance(api_kwargs, dict):
+    if not REPLAY_KEEPALIVE_ENABLED or not isinstance(api_kwargs, dict):
         return
     try:
         get_prompt_cache_warmer(agent).start_in_flight(api_kwargs)

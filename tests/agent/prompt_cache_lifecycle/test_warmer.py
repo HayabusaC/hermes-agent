@@ -170,6 +170,34 @@ def test_requests_that_cannot_be_warmed_arm_nothing(priced, mutate, reason):
     assert warmer._run is None and agent._anthropic_client.calls == []
 
 
+def test_replay_keepalive_is_off_by_default_so_nothing_is_ever_armed():
+    """The arm points are the switch's only consumers: with the flag down no warmer is constructed, so
+    no timer can fire and no refresh can be billed. Measured over this install, the mechanism had never
+    sent one request — both routes here cannot honour a bounded replay."""
+    import agent.prompt_cache_lifecycle.warmer as warmer_mod
+
+    assert warmer_mod.REPLAY_KEEPALIVE_ENABLED is False
+    agent, request = _agent(), _request()
+
+    pcw.start_prompt_cache_warming(agent, request, _RESPONSE)
+    pcw.start_in_flight_prompt_cache_warming(agent, request)
+
+    assert getattr(agent, "_prompt_cache_warmer", None) is None
+    assert agent._anthropic_client.calls == []
+
+
+def test_the_flag_is_the_whole_switch(monkeypatch):
+    import agent.prompt_cache_lifecycle.warmer as warmer_mod
+
+    monkeypatch.setattr(warmer_mod, "REPLAY_KEEPALIVE_ENABLED", True)
+    agent = _agent()
+
+    pcw.start_in_flight_prompt_cache_warming(agent, _request())
+
+    # Flipped on, the same call reaches the controller (which decides for itself).
+    assert getattr(agent, "_prompt_cache_warmer", None) is not None
+
+
 def test_unpriced_routes_and_uncacheable_prefixes_never_pay_for_a_refresh(monkeypatch):
     monkeypatch.setattr(pcw.PromptCacheWarmer, "_pricing", lambda self: None)
     assert _arm(_agent(), _request(), _RESPONSE) == "cache economics unavailable"

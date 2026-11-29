@@ -10,19 +10,20 @@ import { toggleTerminalPane } from '@/app/right-sidebar/terminal/reveal-focus'
 import { useApprovalModeStatusbarItem } from '@/app/shell/approval-mode-menu'
 import { ContextMeterDetail, ContextUsagePanel } from '@/app/shell/context-usage-panel'
 import { GatewayMenuPanel } from '@/app/shell/gateway-menu-panel'
-import { UsageCostIcon, UsageCostPanel, useTodayUsageLabel } from '@/app/shell/usage-cost-panel'
-import { RcrunStatusChip } from '@/app/shell/rcrun-drawer'
-import { COST_LABELS } from '@/lib/cost-display'
 import { useChangeWorkspaceItem } from '@/app/shell/hooks/use-change-workspace'
 import { useCompactConversation } from '@/app/shell/hooks/use-compact-conversation'
 import { useContextBreakdown } from '@/app/shell/hooks/use-context-breakdown'
 import { useFocusedSessionRow } from '@/app/shell/hooks/use-focused-session-row'
+import { usePromptCacheStatusbarItem } from '@/app/shell/prompt-cache-statusbar'
+import { RcrunStatusChip } from '@/app/shell/rcrun-drawer'
 import { useSystemResourcesStatusbarItem } from '@/app/shell/system-resources-statusbar'
+import { UsageCostIcon, UsageCostPanel, useTodayUsageLabel } from '@/app/shell/usage-cost-panel'
 import { $paneVisible } from '@/components/pane-shell/tree/store'
 import { Badge } from '@/components/ui/badge'
 import { Codicon } from '@/components/ui/codicon'
 import { GlyphSpinner } from '@/components/ui/glyph-spinner'
 import { useI18n } from '@/i18n'
+import { COST_LABELS } from '@/lib/cost-display'
 import { displayPath, pathLeaf } from '@/lib/display-path'
 import { statusBarGatewayHealth } from '@/lib/gateway-health-pill'
 import {
@@ -399,6 +400,7 @@ export function useStatusbarItems({
   )
 
   const systemResourcesItem = useSystemResourcesStatusbarItem()
+  const promptCacheItem = usePromptCacheStatusbarItem(currentUsage.cache_warm_until)
 
   const gatewayMenuContent = useMemo(
     () => (close: () => void) => (
@@ -763,6 +765,7 @@ export function useStatusbarItems({
         toggleLabel: copy.toggleCacheHitRate,
         variant: 'text'
       },
+      promptCacheItem,
       {
         icon: <Zap className="size-3" />,
         id: 'tokens-per-second',
@@ -848,6 +851,7 @@ export function useStatusbarItems({
       gatewayState,
       planGauge,
       planUsed,
+      promptCacheItem,
       systemResourcesItem,
       t.modelPicker,
       terminalShowing,

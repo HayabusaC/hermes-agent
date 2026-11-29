@@ -28,6 +28,12 @@ prefix is never a sample, see ``prompt_cache_clock.response_upstream``):
 Facts expire 7 days after their last update and are learned again. One small JSON file per profile
 (``<HERMES_HOME>/cache/prompt_cache_routes.json``), resolved at call time, written atomically, at most
 :data:`MAX_ENTRIES` keys (least recently updated dropped first).
+
+The store also answers the opposite question: how long has this route been SEEN to stay warm? A
+route whose entries answered 25 h after the last touch was demonstrably warm at 25 h, however short a
+lifetime its API spec promises. ``route_warm_span`` exposes that as a floor the status surfaces may
+extend an automatic-cache estimate to (see ``prompt_cache_clock.prompt_cache_warm_until``); it is
+evidence from real hits, never a promise about the next pause.
 """
 
 from __future__ import annotations
@@ -240,6 +246,36 @@ def _rule(entry: dict[str, Any], tier_s: Optional[float]) -> Optional[str]:
         delay = cache_warming_delay_s(life)
         return "short-lived" if delay is None or delay < MIN_LEARNED_FIRE_SECONDS else f"lifetime:{int(life)}"
     return None
+
+
+#: Two hits are the minimum for a claim: the second-longest gap is used, so one outlier that a route
+#: happened to keep longer never defines the floor. A week is the store's own expiry — past it the
+#: fact is gone anyway.
+_SPAN_MIN_HITS = 2
+_SPAN_CAP_S = 7 * 24 * 3600
+
+
+def observed_warm_span(entry: dict[str, Any]) -> Optional[float]:
+    """The longest pause this route was SEEN to survive, in seconds, or None.
+
+    The second-longest hit gap: one lucky outlier cannot define the claim, and the number is a lower
+    bound by construction (the prefix was still warm after that pause, not merely before it).
+    """
+    gaps = sorted(
+        (float(g) for g in entry.get("hit_gaps") or () if isinstance(g, (int, float)) and not isinstance(g, bool)),
+        reverse=True,
+    )
+    if len(gaps) < _SPAN_MIN_HITS:
+        return None
+    span = gaps[1]
+    return span if 0 < span <= _SPAN_CAP_S else None
+
+
+def route_warm_span(provider: str, base_url: str, model: str, explicit: bool, *,
+                    now: Optional[float] = None) -> Optional[float]:
+    """``observed_warm_span`` for one route, read from the learning store."""
+    entry = _store(time.time() if now is None else now).get(route_key(provider, base_url, model, explicit)) or {}
+    return observed_warm_span(entry)
 
 
 def marker_preference(provider: str, base_url: str, model: str, *, now: Optional[float] = None) -> Optional[bool]:

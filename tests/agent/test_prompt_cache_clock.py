@@ -95,6 +95,58 @@ def test_openai_12h_deadline_is_fixed_at_write_and_a_read_only_extends_the_30m_f
     assert _ends(agent)[2] == 45_800.0  # near the 12h deadline the read's 30 minutes are the later one
 
 
+def _seed_hits(provider, base_url, model, gaps, *, explicit=False):
+    """Two real hits on a route, as the learning store records them from ordinary responses."""
+    import agent.prompt_cache_routes as routes
+
+    for gap in gaps:
+        routes.observe(provider=provider, base_url=base_url, model=model, explicit=explicit, read=3000, write=5,
+                       gap_s=gap, tier_s=1800, session_id=f"chat-{gap}")
+
+
+def test_an_automatic_cache_reports_the_longest_pause_the_route_was_seen_to_survive(monkeypatch):
+    """The 30-minute figure is a spec assumption, not the provider's schedule: a route that answered
+    25 h after the last touch is demonstrably warm at 25 h, so the indicator must not call it cold at 30
+    minutes. Evidence only — no hits on this route leaves the spec floor exactly as it was."""
+    from agent.prompt_cache_clock import prompt_cache_warm_until
+
+    agent = _agent("deepseek", "https://api.deepseek.com/v1", "deepseek-v4", api_mode="chat_completions")
+    agent._use_prompt_caching = False
+    usage = {"prompt_tokens": 4000, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 3000}}
+    request = {"messages": [{"role": "user", "content": "hi"}]}
+    _turn(agent, request, usage, sent_at=1_000.0, monkeypatch=monkeypatch)
+    assert prompt_cache_warm_until(agent) == 2_800.0  # 30 m from the last touch, nothing learned
+
+    _seed_hits("deepseek", "https://api.deepseek.com/v1", "deepseek-v4", (6 * 3600, 25 * 3600))
+    assert prompt_cache_warm_until(agent) == 1_000.0 + 6 * 3600
+    # A read moves the window on, and the evidence rides with it from the new touch.
+    _turn(agent, request, usage, sent_at=2_000.0, monkeypatch=monkeypatch)
+    assert prompt_cache_warm_until(agent) == 2_000.0 + 6 * 3600
+
+
+def test_a_proven_anthropic_tier_is_the_providers_own_schedule_and_is_not_extended(monkeypatch):
+    from agent.prompt_cache_clock import prompt_cache_warm_until
+
+    agent = _agent("anthropic", "https://api.anthropic.com", "claude-sonnet-4-6", api_mode="anthropic_messages")
+    write = {"input_tokens": 5, "output_tokens": 1, "cache_creation_input_tokens": 4096,
+             "cache_creation": {"ephemeral_5m_input_tokens": 4096, "ephemeral_1h_input_tokens": 0}}
+    _turn(agent, _marked_request("5m"), write, sent_at=1_000.0, monkeypatch=monkeypatch)
+    _seed_hits("anthropic", "https://api.anthropic.com", "claude-sonnet-4-6", (6 * 3600, 25 * 3600), explicit=True)
+
+    assert prompt_cache_warm_until(agent) == 1_300.0  # the proven 5m tier, untouched by the evidence
+
+
+def test_the_extension_can_be_switched_off(monkeypatch):
+    import agent.prompt_cache_clock as clock
+
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {"prompt_caching": {"observed_warmth": False}})
+    assert clock._observed_warmth_enabled() is False
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {"prompt_caching": {}})
+    assert clock._observed_warmth_enabled() is True
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", dict)
+    assert clock._observed_warmth_enabled() is True
+
+
 def test_openai_spec_routes_hold_30_minutes_renewed_by_a_read(monkeypatch):
     """Two specs only: every route without cache_control markers (OpenAI of any generation, DeepSeek, Qwen,
     GLM, Kimi, ...) is one automatic cache declared at 30 minutes, renewed by a read."""

@@ -843,10 +843,58 @@ def prompt_cache_is_cold(agent: Any, *, now: float | None = None) -> bool:
 _REWRITTEN_REASONS = frozenset({"compacted", "route_changed", "session_rotated"})
 
 
+#: The one spec-derived estimate in this file: an OpenAI-spec automatic cache is assumed to keep 30
+#: minutes. A provider that keeps it far longer makes that number pessimistically early rather than
+#: wrong-but-safe, which is why hit evidence may extend it (see ``_extend_by_evidence``).
+_SPEC_FLOOR_REASON = "openai_spec_30m"
+
+
+def _observed_warmth_enabled() -> bool:
+    """``prompt_caching.observed_warmth`` (default on). An unreadable config keeps the default."""
+    try:
+        from hermes_cli.config import load_config_readonly
+
+        section = load_config_readonly().get("prompt_caching")
+    except Exception:  # a broken config must not decide a status surface
+        return True
+    if not isinstance(section, dict):
+        return True
+    return section.get("observed_warmth") is not False
+
+
+def _extend_by_evidence(agent: Any, window: Any, end: float) -> float:
+    """Push the automatic-cache estimate out to the longest pause this route is known to survive.
+
+    Only the OpenAI-spec floor is an assumption; a declared or proven Anthropic tier is the provider's
+    own eviction schedule and is left alone. The evidence comes from real hits recorded in
+    ``prompt_cache_routes`` (the second-longest observed gap), so a route that answered 25 h after the
+    last touch reports warm for 25 h instead of 30 minutes — which also keeps a prune or an offload
+    from discarding a prefix that is still cached (it would pay a full-price rewrite).
+    """
+    if getattr(window, "reason", None) != _SPEC_FLOOR_REASON or not _observed_warmth_enabled():
+        return end
+    touched = getattr(window, "refreshed_at", None)
+    if touched is None:
+        return end
+    from agent.prompt_cache_routes import route_warm_span
+
+    try:
+        # An OpenAI-spec request carries no cache_control markers, so its facts live under the
+        # implicit key — the same one the warmer and the marker policy use.
+        span = route_warm_span(getattr(agent, "provider", "") or "", getattr(agent, "base_url", "") or "",
+                               getattr(agent, "model", "") or "", False)
+    except Exception:  # the store is a garnish: never break the indicator on it
+        return end
+    if not span:
+        return end
+    return max(end, float(touched) + float(span))
+
+
 def prompt_cache_warm_until(agent: Any) -> Optional[float]:
     """When the session's prompt cache goes cold (epoch seconds), for the live/cold indicator the status
     bars and ``/usage`` show: the window's estimated end, where ``/context`` says expired, pushed on by a
-    keep-alive still awaiting its reply. ``0.0`` when the next request certainly rewrites the prefix
+    keep-alive still awaiting its reply, and for an automatic cache by the longest pause this route is
+    known to have survived. ``0.0`` when the next request certainly rewrites the prefix
     (compaction, route switch, new session); None when no cache was touched or its lifetime is unknown
     (an unknown route, a local server with no expiry), so surfaces show nothing rather than guess."""
     from agent.prompt_cache_lifecycle.warmer import cache_touch_snapshot
@@ -861,7 +909,7 @@ def prompt_cache_warm_until(agent: Any) -> Optional[float]:
     end = float(window.estimated_until)
     if in_flight is not None:
         end = max(end, in_flight + TTL_SECONDS.get(window.tier or "", 0))
-    return end
+    return _extend_by_evidence(agent, window, end)
 
 
 def render_prompt_cache_state(warm_until: Any, *, now: Optional[float] = None) -> Optional[str]:

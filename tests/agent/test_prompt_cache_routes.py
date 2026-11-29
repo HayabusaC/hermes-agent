@@ -52,6 +52,24 @@ def test_a_a_route_that_never_reads_back_is_learned_no_cache_and_loses_its_marke
     assert learned_window(_agent("openai/gpt-5.6-luna"), (_T0 + 1800, 1800.0), False) == ((_T0 + 1800, 1800.0), None)
 
 
+def test_observed_warm_span_needs_two_hits_and_takes_the_second_longest(home, monkeypatch):
+    """The extension floor is evidence: the longest pause this route is known to have survived, taken
+    as the second-longest gap so one outlier cannot define it."""
+    monkeypatch.setattr(routes.time, "time", lambda: _T0)
+    route = ("nous", _NOUS, "deepseek-v4", False)
+    assert routes.route_warm_span(*route) is None  # nothing learned yet
+
+    _obs("deepseek-v4", explicit=False, read=3000, write=5, gap=6 * 3600, tier=1800)
+    assert routes.route_warm_span(*route) is None  # one hit is not a claim
+
+    _obs("deepseek-v4", explicit=False, read=3000, write=5, gap=25 * 3600, tier=1800)
+    # 25 h is the longest, 6 h the second longest: that is what a route is known to survive.
+    assert routes.route_warm_span(*route) == 6 * 3600
+
+    # The explicit entry is a different route: an implicit hit teaches it nothing.
+    assert routes.route_warm_span("nous", _NOUS, "deepseek-v4", True) is None
+
+
 def test_b_a_route_that_rewrites_on_every_hit_gets_no_keep_alives(home, monkeypatch):
     monkeypatch.setattr(routes.time, "time", lambda: _T0)
     for _ in range(2):  # ordinary tool rounds that read the prefix and appended as much: proves nothing

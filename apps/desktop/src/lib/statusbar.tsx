@@ -106,7 +106,14 @@ export function usePromptCacheLive(warmUntil: number | undefined): boolean | und
   return live
 }
 
-/** `14:32`: when a live prompt cache goes cold, in the viewer's own clock. */
-export function promptCacheUntilLabel(warmUntil: number): string {
-  return new Date(warmUntil * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+/** When a live prompt cache goes cold, in the viewer's own clock: `14:32` today,
+ *  `11/30 08:50` on any other day. A learned automatic-cache window can be a day
+ *  or more away, and a bare `08:50` then reads as this morning. */
+export function promptCacheUntilLabel(warmUntil: number, now: number = Date.now()): string {
+  const at = new Date(warmUntil * 1000)
+  const sameDay = at.toDateString() === new Date(now).toDateString()
+
+  return sameDay
+    ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : at.toLocaleString([], { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
 }

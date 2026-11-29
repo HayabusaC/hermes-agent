@@ -4129,6 +4129,7 @@ export const zhOverrides = {
         empty: '暂无上下文数据',
         loading: '正在加载明细…',
         percentFull: percent => `已用 ${percent}%`,
+        staleHint: '对话进行中：下面的构成来自上一轮，可能已变化',
         title: '上下文用量',
         tokenSummary: (used, max) => `${used} / ${max} Tokens`
       },

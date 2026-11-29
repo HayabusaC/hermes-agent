@@ -3742,6 +3742,7 @@ export interface Translations extends NoticeTranslations {
         }
         empty: string
         loading: string
+        staleHint: string
         percentFull: (percent: number) => string
         title: string
         tokenSummary: (used: string, max: string) => string

@@ -428,6 +428,7 @@ export const zhHantChrome = {
         empty: '尚無上下文資料',
         loading: '正在載入明細…',
         percentFull: percent => `已用 ${percent}%`,
+        staleHint: '對話進行中：下面的構成來自上一輪，可能已變化',
         title: '上下文使用量',
         tokenSummary: (used, max) => `${used} / ${max} Tokens`
       },

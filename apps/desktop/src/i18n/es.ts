@@ -4704,6 +4704,7 @@ export const esOverrides = {
         empty: 'Aún no hay datos de contexto',
         loading: 'Cargando desglose…',
         percentFull: percent => `${percent}% lleno`,
+        staleHint: 'En curso: el desglose es del turno anterior',
         title: 'Uso del contexto',
         tokenSummary: (used, max) => `${used} / ${max} tokens`
       },

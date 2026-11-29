@@ -3119,6 +3119,7 @@ export const jaOverrides = {
         empty: 'コンテキストデータはまだありません',
         loading: '内訳を読み込み中…',
         percentFull: percent => `${percent}% 使用中`,
+        staleHint: '応答中：下の内訳は前回のターンのものです',
         title: 'コンテキスト使用状況',
         tokenSummary: (used, max) => `${used} / ${max} Tokens`
       },

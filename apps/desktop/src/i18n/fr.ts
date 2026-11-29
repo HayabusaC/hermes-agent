@@ -4728,6 +4728,7 @@ export const frOverrides = {
         empty: 'Aucune donnée de contexte pour le moment',
         loading: 'Chargement du détail…',
         percentFull: percent => `${percent}% plein`,
+        staleHint: 'En cours : la répartition date du tour précédent',
         title: 'Utilisation du contexte',
         tokenSummary: (used, max) => `${used} / ${max} jetons`
       },

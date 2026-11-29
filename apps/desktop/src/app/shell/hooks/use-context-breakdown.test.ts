@@ -66,12 +66,18 @@ describe('useContextBreakdown (#94001)', () => {
     expect(result.current.breakdown).toEqual(LIVE_BREAKDOWN)
     expect(requestGateway).toHaveBeenCalledTimes(1)
 
-    // A busy toggle re-runs the effect; the fetched cache still serves.
+    // A busy toggle re-runs the effect; the fetched cache still serves — flagged
+    // stale, because the transcript under it is the one still being written.
     rerender({ busy: true, enabled: true, requestGateway, sessionId: 's1' })
+
+    expect(result.current.breakdown).toEqual(LIVE_BREAKDOWN)
+    expect(result.current.stale).toBe(true)
+
     rerender({ busy: false, enabled: true, requestGateway, sessionId: 's1' })
     await flushAsync()
 
     expect(result.current.breakdown).toEqual(LIVE_BREAKDOWN)
+    expect(result.current.stale).toBe(false)
   })
 
   it('drops the cached breakdown when the session changes (no cross-session contamination)', async () => {

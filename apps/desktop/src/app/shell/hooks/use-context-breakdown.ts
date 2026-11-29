@@ -133,12 +133,19 @@ export function useContextBreakdown({ busy, enabled, requestGateway, sessionId }
   }, [sessionId])
 
   useEffect(() => {
-    // Mid-turn the transcript changes on every delta and the gateway already
-    // streams measured usage, so an estimate would be both stale and wasteful.
-    if (!enabled || !sessionId || busy) {
-      // A turn invalidates the idle snapshot. Do not let it reappear between
-      // busy=false and the next RPC response (or survive a failed refresh).
+    if (!enabled || !sessionId) {
       setFetched(null)
+      setLoading(false)
+
+      return
+    }
+
+    // Mid-turn the transcript changes on every delta, so a fresh estimate would
+    // be stale before it painted. Keep the last split on screen instead (marked
+    // stale by the hook's return) rather than blanking the panel: the header
+    // figures come from the streamed usage and stay live, and only the category
+    // split is from the previous turn.
+    if (busy) {
       setLoading(false)
 
       return
@@ -203,10 +210,13 @@ export function useContextBreakdown({ busy, enabled, requestGateway, sessionId }
   // screen (the meter ticking down beats flickering dark for a transient window);
   // once exhausted the cache is gone, so this returns null and the meter goes
   // dark honestly.
+  const served = fetched?.sessionId === sessionId ? fetched.breakdown : null
+
   return {
-    // The effect clears `fetched` only after commit, so gate on `busy` here too:
-    // the first busy render must not hand out the pre-turn snapshot.
-    breakdown: !busy && fetched?.sessionId === sessionId ? fetched.breakdown : null,
-    loading
+    breakdown: served,
+    loading,
+    // The split on screen predates the turn in flight: the transcript under it is
+    // still growing, and a mid-turn compression can move the split several-fold.
+    stale: Boolean(busy && served)
   }
 }

@@ -16,6 +16,8 @@ interface ContextUsagePanelProps {
   /** Omitted by surfaces that cannot act on the session: numbers only. */
   compact?: CompactConversationAction
   loading: boolean
+  /** The split predates the turn in flight (the transcript under it is growing). */
+  stale?: boolean
   usage: UsageStats
 }
 
@@ -24,7 +26,7 @@ interface ContextUsagePanelProps {
  *  popover opens with its numbers already in hand. `usage` is the gauge's
  *  merged figure — measured occupancy when the backend has it, the estimate
  *  otherwise — so the header and the bar can never disagree. */
-export function ContextUsagePanel({ breakdown, compact, loading, usage }: ContextUsagePanelProps) {
+export function ContextUsagePanel({ breakdown, compact, loading, stale = false, usage }: ContextUsagePanelProps) {
   const { t } = useI18n()
   const copy = t.shell.statusbar.contextUsagePanel
   const contextMax = usage.context_max ?? 0
@@ -61,6 +63,7 @@ export function ContextUsagePanel({ breakdown, compact, loading, usage }: Contex
           {copy.percentFull(contextPercent)}
         </span>
 
+
         {usage.compressions !== undefined && (
           <span
             className="inline-flex items-center gap-1 text-muted-foreground"
@@ -72,21 +75,31 @@ export function ContextUsagePanel({ breakdown, compact, loading, usage }: Contex
         )}
       </p>
 
-      <ContextUsageBar categories={categories} segmentTotal={segmentTotal} />
+      {/* A split carried over from the previous turn is dimmed rather than hidden:
+          the header figures are live, and a blank panel mid-turn reads as broken. */}
+      <div className={cn('grid gap-3', stale && 'opacity-60')}>
+        <ContextUsageBar categories={categories} segmentTotal={segmentTotal} />
 
-      <ul className="flex flex-col gap-1.5">
-        {categories.map(category => (
-          <li className="flex items-center justify-between gap-2" key={category.id}>
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="size-2 shrink-0 rounded-[2px]" style={{ background: category.color }} />
+        <ul className="flex flex-col gap-1.5">
+          {categories.map(category => (
+            <li className="flex items-center justify-between gap-2" key={category.id}>
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="size-2 shrink-0 rounded-[2px]" style={{ background: category.color }} />
 
-              <span className="truncate text-muted-foreground">{category.label}</span>
-            </span>
+                <span className="truncate text-muted-foreground">{category.label}</span>
+              </span>
 
-            <span className="shrink-0 tabular-nums text-foreground">~{compactNumber(category.tokens)}</span>
-          </li>
-        ))}
-      </ul>
+              <span className="shrink-0 tabular-nums text-foreground">~{compactNumber(category.tokens)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {stale && categories.length > 0 && (
+        <p className="text-[0.6875rem] text-muted-foreground" data-testid="context-panel-stale">
+          {copy.staleHint}
+        </p>
+      )}
 
       {loading && !categories.length && <p className="text-[0.6875rem] text-muted-foreground">{copy.loading}</p>}
 

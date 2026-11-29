@@ -101,6 +101,24 @@ describe('ContextUsagePanel', () => {
     }
   })
 
+  it('keeps a mid-turn split on screen, dimmed and labelled', () => {
+    // A blank panel during a turn reads as broken; the split is the previous
+    // turn's, so say so instead of hiding it (the header stays live).
+    const { container, unmount } = render(
+      <ContextUsagePanel breakdown={breakdown} loading={false} stale usage={usage} />
+    )
+
+    expect(screen.getByTestId('context-panel-stale').textContent).toMatch(/last turn/)
+    expect(screen.getByText('Conversation')).toBeTruthy()
+    expect(container.querySelector('.opacity-60')).toBeTruthy()
+    unmount()
+
+    const idle = render(<ContextUsagePanel breakdown={breakdown} loading={false} usage={usage} />)
+
+    expect(screen.queryByTestId('context-panel-stale')).toBeNull()
+    expect(idle.container.querySelector('.opacity-60')).toBeNull()
+  })
+
   it('renders the usage it is handed, so the popover matches the bar', () => {
     render(<ContextUsagePanel breakdown={breakdown} loading={false} usage={usage} />)
 

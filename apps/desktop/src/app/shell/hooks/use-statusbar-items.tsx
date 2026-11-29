@@ -332,7 +332,11 @@ export function useStatusbarItems({
   // toggled off, so this covers the rest.
   const contextItemHidden = useStore($statusbarHiddenIds).includes('context-usage')
 
-  const { breakdown: contextBreakdown, loading: contextBreakdownLoading } = useContextBreakdown({
+  const {
+    breakdown: contextBreakdown,
+    loading: contextBreakdownLoading,
+    stale: contextBreakdownStale
+  } = useContextBreakdown({
     busy,
     enabled: !contextItemHidden,
     requestGateway,
@@ -738,6 +742,7 @@ export function useStatusbarItems({
             breakdown={contextBreakdown}
             compact={compactConversation}
             loading={contextBreakdownLoading}
+            stale={contextBreakdownStale}
             usage={gaugeUsage}
           />
         ),
@@ -843,6 +848,7 @@ export function useStatusbarItems({
       contextBar,
       contextBreakdown,
       contextBreakdownLoading,
+      contextBreakdownStale,
       contextUsage,
       copy,
       currentUsage.compressions,
@@ -855,6 +861,7 @@ export function useStatusbarItems({
       systemResourcesItem,
       t.modelPicker,
       terminalShowing,
+      todayUsage,
       tokensPerSecond,
       turnStartedAt
     ]

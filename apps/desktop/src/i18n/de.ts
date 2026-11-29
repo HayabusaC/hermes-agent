@@ -4719,6 +4719,7 @@ export const deOverrides = {
         empty: 'Noch keine Kontext-Daten',
         loading: 'Aufschlüsselung wird geladen…',
         percentFull: percent => `${percent}% voll`,
+        staleHint: 'Während des Turns: Aufteilung aus dem letzten Turn',
         title: 'Kontext-Verbrauch',
         tokenSummary: (used, max) => `${used} / ${max} Tokens`
       },

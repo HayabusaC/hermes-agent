@@ -471,6 +471,9 @@ class GatewayTurnPrepareMixin:
         from gateway.run_heartbeat_acceptance import resolve_heartbeat_owner
         if not await resolve_heartbeat_owner(self, event, session_entry):
             return
+        from gateway.run_loop_acceptance import loop_tick_is_current
+        if not await loop_tick_is_current(self, event, session_entry.session_id):
+            return  # its /loop was stopped or replaced while the tick waited in the queue
         return source, session_entry, session_key
 
     async def _hmwa_heal_telegram_topic_binding(self, source, session_entry, session_key):
@@ -783,7 +786,7 @@ class GatewayTurnPrepareMixin:
         (inbound text rejected)."""
         from gateway.run import _load_gateway_config
         from tools.approval_yolo import restore_gateway_yolo
-        _was_auto_reset, _is_new_session = await self._hmwa_open_session(session_entry, session_key, source)  # noqa: F841 - newness now comes from the transcript
+        _was_auto_reset, _is_new_session = await self._hmwa_open_session(session_entry, session_key, source)
         restore_gateway_yolo(session_key, session_entry.yolo)  # None: TurnRunner seeds the launch policy
         context = build_session_context(source, self.config, session_entry, event)
         # Session context variables for tools (task-local, concurrency-safe)

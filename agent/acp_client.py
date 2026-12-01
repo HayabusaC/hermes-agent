@@ -406,6 +406,13 @@ class ACPClient:
         """Reply to ``session/request_permission``: cancelled = refuse (the default: no UI here)."""
         return {"outcome": {"outcome": "cancelled"}}
 
+    def _on_wait_tick(self) -> None:
+        """Called when the ACP inbox is idle during a turn (~10×/s).
+
+        A provider whose tool server needs a human decision (an approval card) services that queue
+        here, on the turn thread, while the agent waits for the tool result. Default: nothing.
+        """
+
     def _spawn(self) -> subprocess.Popen[str]:
         # Fast-fail when the CLI rejects --acp (else the parent waits the full child timeout for stdout that
         # never arrives). ``None`` falls through to the spawn's established start error.
@@ -480,6 +487,7 @@ class ACPClient:
                     raise
             deadline = session_deadline
             while time.monotonic() < deadline and proc.poll() is None:
+                self._on_wait_tick()  # idle hook: throttled by the provider, cheap when unused
                 try:
                     msg = inbox.get(timeout=0.1)
                 except queue.Empty:

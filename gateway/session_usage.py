@@ -11,7 +11,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import logging
 import time
+
+logger = logging.getLogger(__name__)
 
 _COUNTERS = (("input_tokens", "session_input_tokens"), ("output_tokens", "session_output_tokens"),
              ("cache_read_tokens", "session_cache_read_tokens"),
@@ -106,13 +109,40 @@ def usage_stats(agent) -> dict:
     return stats
 
 
+#: One diagnostic line per (session, why). The status bar asks a few times a second, and the answer
+#: only changes when the reason does — so a vanished cache pill can be explained from the log instead
+#: of guessed at, at the cost of one line per distinct cause per session.
+_diagnosed_no_pill: set[tuple[str, str]] = set()
+
+
+def _diagnose_no_pill(agent, why: str, detail: str = "") -> None:
+    session = str(getattr(agent, "session_id", "") or "?")
+    if (session, why) in _diagnosed_no_pill:
+        return
+    _diagnosed_no_pill.add((session, why))
+    logger.info("cache pill: %s has no window (%s)%s", session, why, f": {detail}" if detail else "")
+
+
 def safe_warm_until(agent) -> float | None:
     """The live/cold indicator's end (``prompt_cache_warm_until``); None when unknown, never raises."""
-    with contextlib.suppress(Exception):
-        from agent.prompt_cache_clock import prompt_cache_warm_until
-        warm_until = prompt_cache_warm_until(agent) if agent is not None else None
+    try:
+        from agent.prompt_cache_clock import cache_window, prompt_cache_warm_until
+
+        if agent is None:
+            # No resident agent for the focused session: the caller falls back to the stored clock.
+            return None
+        warm_until = prompt_cache_warm_until(agent)
+        if warm_until is None:
+            window = cache_window(agent)
+            _diagnose_no_pill(
+                agent, "unknown window",
+                f"window={'yes' if window is not None else 'none'} "
+                f"reason={getattr(window, 'reason', None)} confidence={getattr(window, 'confidence', None)} "
+                f"estimated_until={getattr(window, 'estimated_until', None)} tier={getattr(window, 'tier', None)}")
         return round(warm_until, 3) if warm_until is not None else None
-    return None
+    except Exception as exc:  # health: a raise here hides the indicator, so name it in the log
+        _diagnose_no_pill(agent, "raised", f"{type(exc).__name__}: {exc}")
+        return None
 
 
 def stored_warm_until(authority, ref) -> float | None:
@@ -125,11 +155,17 @@ def stored_warm_until(authority, ref) -> float | None:
         store = authority_persistence(authority)
         tip = _context_id(authority, ref)
         row = store.sessions.get(tip)
-        if row is not None:
-            warm_until = stored_prompt_cache_warm_until(row.prompt_cache_clock, session_id=tip,
-                                                        generation=current_generation(store.usage, tip),
-                                                        saved_route=_saved_route(row))
-            return round(warm_until, 3) if warm_until is not None else None
+        if row is None:
+            _diagnose_no_pill(None, "stored row missing", f"ref={ref} tip={tip}")
+            return None
+        stored = row.prompt_cache_clock
+        warm_until = stored_prompt_cache_warm_until(stored, session_id=tip,
+                                                    generation=current_generation(store.usage, tip),
+                                                    saved_route=_saved_route(row))
+        if warm_until is None:
+            _diagnose_no_pill(None, "stored clock unusable",
+                              f"tip={tip} has_clock={bool(stored)} route={_saved_route(row)}")
+        return round(warm_until, 3) if warm_until is not None else None
     return None
 
 

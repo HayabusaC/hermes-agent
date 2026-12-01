@@ -868,7 +868,13 @@ def _observed_warmth_enabled() -> bool:
     return section.get("observed_warmth") is not False
 
 
-def _extend_by_evidence(agent: Any, window: Any, end: float) -> float:
+def _agent_route(agent: Any) -> tuple[str, str, str]:
+    """``(provider, base_url, model)`` of the live agent, the key the learning store uses."""
+    return (getattr(agent, "provider", "") or "", getattr(agent, "base_url", "") or "",
+            getattr(agent, "model", "") or "")
+
+
+def _extend_by_evidence(route: tuple[str, str, str], window: Any, end: float) -> float:
     """Push the automatic-cache estimate out to the longest pause this route is known to survive.
 
     Only the OpenAI-spec floor is an assumption; a declared or proven Anthropic tier is the provider's
@@ -885,11 +891,13 @@ def _extend_by_evidence(agent: Any, window: Any, end: float) -> float:
         return end
     from agent.prompt_cache_routes import route_warm_span
 
+    provider, base_url, model = route
+    if not (provider or base_url or model):
+        return end
     try:
         # An OpenAI-spec request carries no cache_control markers, so its facts live under the
         # implicit key — the same one the warmer and the marker policy use.
-        span = route_warm_span(getattr(agent, "provider", "") or "", getattr(agent, "base_url", "") or "",
-                               getattr(agent, "model", "") or "", False)
+        span = route_warm_span(provider, base_url, model, False)
     except Exception:  # the store is a garnish: never break the indicator on it
         return end
     if not span:
@@ -906,7 +914,7 @@ def prompt_cache_warm_until(agent: Any) -> Optional[float]:
     (an unknown route, a local server with no expiry), so surfaces show nothing rather than guess."""
     from agent.prompt_cache_lifecycle.warmer import cache_touch_snapshot
 
-    return _warm_until(*cache_touch_snapshot(agent))
+    return _warm_until(*cache_touch_snapshot(agent), route=_agent_route(agent))
 
 
 def stored_prompt_cache_warm_until(raw_clock: Any, *, session_id: str, generation: Optional[int],
@@ -914,10 +922,11 @@ def stored_prompt_cache_warm_until(raw_clock: Any, *, session_id: str, generatio
     """:func:`prompt_cache_warm_until` for a session no agent holds yet (a resume after a restart), from
     its saved clock: a viewer reopening an old session sees live or cold before it sends anything."""
     return _warm_until(_stored_window(raw_clock, session_id=session_id, generation=generation,
-                                      saved_route=saved_route), None)
+                                      saved_route=saved_route), None, route=tuple(saved_route))
 
 
-def _warm_until(window: Optional[CacheWindow], in_flight: Optional[float]) -> Optional[float]:
+def _warm_until(window: Optional[CacheWindow], in_flight: Optional[float],
+                route: Optional[tuple[str, str, str]] = None) -> Optional[float]:
     if window is None:
         return None
     if window.confidence == UNKNOWN:
@@ -927,7 +936,7 @@ def _warm_until(window: Optional[CacheWindow], in_flight: Optional[float]) -> Op
     end = float(window.estimated_until)
     if in_flight is not None:
         end = max(end, in_flight + TTL_SECONDS.get(window.tier or "", 0))
-    return _extend_by_evidence(agent, window, end)
+    return _extend_by_evidence(route or ("", "", ""), window, end)
 
 
 def render_prompt_cache_state(warm_until: Any, *, now: Optional[float] = None) -> Optional[str]:

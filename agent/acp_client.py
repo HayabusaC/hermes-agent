@@ -390,6 +390,22 @@ class ACPClient:
         )
         return _completion_to_stream_chunks(completion) if stream else completion
 
+    def _session_new_params(self) -> dict[str, Any]:
+        """``session/new`` params for one turn.
+
+        A provider that hands the agent MCP servers (so its own loop can call them) or extra
+        workspace directories overrides this. ``mcpServers: []`` is authoritative — an empty list
+        tells the agent to load none, overriding its own config file, so it stays the default.
+        """
+        return {"cwd": self._acp_cwd, "mcpServers": []}
+
+    def _session_new_request(self, request: Callable[..., Any]) -> dict[str, Any]:
+        return request("session/new", self._session_new_params()) or {}
+
+    def _permission_response(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Reply to ``session/request_permission``: cancelled = refuse (the default: no UI here)."""
+        return {"outcome": {"outcome": "cancelled"}}
+
     def _spawn(self) -> subprocess.Popen[str]:
         # Fast-fail when the CLI rejects --acp (else the parent waits the full child timeout for stdout that
         # never arrives). ``None`` falls through to the spawn's established start error.
@@ -488,7 +504,7 @@ class ACPClient:
 
         try:
             _request("initialize", _INITIALIZE_PARAMS)
-            session = _request("session/new", {"cwd": self._acp_cwd, "mcpServers": []}) or {}
+            session = self._session_new_request(_request)
             if not str(session.get("sessionId") or "").strip():
                 raise RuntimeError(f"{self.label} did not return a sessionId.")
             yield session, _request
@@ -546,7 +562,7 @@ class ACPClient:
             return True
         message_id = msg.get("id")
         if method == "session/request_permission":
-            response = _jsonrpc_result(message_id, {"outcome": {"outcome": "cancelled"}})
+            response = _jsonrpc_result(message_id, self._permission_response(msg.get("params") or {}))
         elif method in _FS_HANDLERS:
             if not allow_file_requests:
                 response = _jsonrpc_error(message_id, -32601, "File access is unavailable during model discovery.")

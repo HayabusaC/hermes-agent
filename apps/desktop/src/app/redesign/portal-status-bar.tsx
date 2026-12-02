@@ -26,15 +26,25 @@ import { $statusbarHiddenIds } from '@/store/statusbar-prefs'
 import { usePortalStatusBarCopy } from './portal-status-bar-copy'
 
 /** The classic statusbar's items that describe the chat being worked in, in the bar's order: where
- *  it runs first, then what the turn is doing, then what it may do unasked. */
+ *  it runs first, then what the turn is doing, then what it may do unasked.
+ *
+ *  Fork additions (this repo keeps a wider bar than upstream's): the model/gateway pill, the cost
+ *  chip, the prompt-cache deadline and the rcrun job chip were on the classic bar and are what this
+ *  fork is watched through. They are listed here so the redesigned bar carries them like any chat
+ *  readout; the user can still switch any of them off from the bar's own menu.
+ *  Everything not listed here stays in the rail's System popover. */
 const CHAT_STATUS_IDS: readonly string[] = [
   'workspace-cwd',
+  'gateway-switcher',
   'running-timer',
   'context-usage',
   'cache-hit-rate',
   'tokens-per-second',
   'session-timer',
-  'approval-mode'
+  'approval-mode',
+  'usage-cost',
+  'prompt-cache',
+  'rcrun-jobs'
 ]
 
 /** Items the redesign's own chrome already carries: the popover's header opens the Command Center,

@@ -310,9 +310,17 @@ def _stored_stats(row: dict) -> dict:
     """A session row's cumulative counters in ``usage_stats``' shape. The row's ``input_tokens`` excludes cache
     reads and writes, so the prompt total adds them back for the cache hit rate."""
     counts = {key: int(row.get(key) or 0) for key in _STORED_COUNTERS}
-    return {**counts, "prompt_tokens": counts["input_tokens"] + counts["cache_read_tokens"] + counts["cache_write_tokens"],
-            "completion_tokens": counts["output_tokens"], "total_tokens": counts["input_tokens"] + counts["output_tokens"],
-            "api_calls": int(row.get("api_call_count") or 0), "model": row.get("model") or ""}
+    prompt_total = counts["input_tokens"] + counts["cache_read_tokens"] + counts["cache_write_tokens"]
+    stored = {**counts, "prompt_tokens": prompt_total,
+              "completion_tokens": counts["output_tokens"],
+              "total_tokens": counts["input_tokens"] + counts["output_tokens"],
+              "api_calls": int(row.get("api_call_count") or 0), "model": row.get("model") or ""}
+    # The cache hit rate IS reconstructible from the row (the live path computes the same ratio in
+    # `_get_usage`); without it a refreshed viewer lost the indicator even though the numbers were
+    # stored. Context occupancy and t/s are not persisted, so they stay absent.
+    if prompt_total > 0 and counts["cache_read_tokens"] > 0:
+        stored["cache_hit_pct"] = max(0, min(100, round(counts["cache_read_tokens"] / prompt_total * 100)))
+    return stored
 
 
 def snapshot_usage(authority, ref, agent) -> dict | None:

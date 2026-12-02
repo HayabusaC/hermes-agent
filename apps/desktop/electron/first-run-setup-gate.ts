@@ -26,6 +26,7 @@ export function createFirstRunSetupGate({
   stuckAfterMs = 120000
 }: FirstRunSetupGateOptions = {}) {
   let localBootstrapConfirmed = false
+  let localGatewayWasReady = false
 
   let waiter: {
     promise: Promise<FirstRunSetupDecision>
@@ -63,11 +64,26 @@ export function createFirstRunSetupGate({
 
   // `bootstrap-needed` (install locally or connect a remote) and the light
   // artifact's remote-only sentinel both park boot until the renderer answers.
-  const shouldGate = (backend?: FirstRunSetupBackend | null) =>
+  const shouldGate = (backend?: FirstRunSetupBackend | null): backend is FirstRunSetupBackend =>
     Boolean(backend && isFirstRunGateKind(backend.kind) && !localBootstrapConfirmed)
 
-  const wait = async (backend?: FirstRunSetupBackend | null) => {
+  // A failed probe during reconnect does not undo a successful local boot. Every
+  // installer entry (primary, secondary profiles, gateway restarts) asks this first:
+  // never wait for setup or reuse consent from an earlier first-run install.
+  const refuseReinstallAfterReady = (backend?: FirstRunSetupBackend | null, repairRequested = false) => {
+    if (backend?.kind === 'bootstrap-needed' && localGatewayWasReady && !repairRequested) {
+      throw new Error('Could not verify the existing local Hermes installation. Retry the gateway connection.')
+    }
+  }
+
+  const wait = async (backend?: FirstRunSetupBackend | null, repairRequested = false) => {
     if (!shouldGate(backend)) {
+      return 'continue-local' as const
+    }
+
+    refuseReinstallAfterReady(backend, repairRequested)
+
+    if (localBootstrapConfirmed) {
       return 'continue-local' as const
     }
 
@@ -139,14 +155,19 @@ export function createFirstRunSetupGate({
   const isLocalBootstrapConfirmed = () => localBootstrapConfirmed
   const hasWaiter = () => Boolean(waiter)
 
+  const markLocalGatewayReady = () => {
+    localGatewayWasReady = true
+  }
+
   return {
     abandonForRemoteApply,
     continueLocal,
     hasWaiter,
     isLocalBootstrapConfirmed,
+    markLocalGatewayReady,
+    refuseReinstallAfterReady,
     resetForRepair,
     resetForRetry,
-    shouldGate,
     wait
   }
 }

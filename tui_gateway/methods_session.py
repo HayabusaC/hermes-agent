@@ -5,6 +5,7 @@ helpers (``_sessions``, ``_ok``, ``_err``, ...) bare; module-level helpers are p
 server.py the same way (tests monkeypatching ``server.X`` still intercept)."""
 
 import contextlib
+import threading
 
 from .method_ctx import HandlerRegistry, bind_module
 
@@ -504,6 +505,22 @@ def _(rid, params: dict) -> dict:
 
 
 # ── session.resume ───────────────────────────────────────────────────
+def _repaint_usage_after_resume(sid: str, info: dict, *, delay: float = 0.8) -> None:
+    """Re-send the usage snapshot just after a resume settles.
+
+    A reloading viewer paints from the resume payload and then runs its stored-session preview,
+    which deliberately drops the LIVE readouts (rolling t/s, cache TTL) on a switch. Sending one
+    `session.usage` frame behind that clear keeps them without changing the client's switch rule.
+    """
+    usage = (info or {}).get("usage")
+    if not isinstance(usage, dict) or not usage:
+        return
+    with contextlib.suppress(Exception):
+        timer = threading.Timer(delay, lambda: _emit("session.usage", sid, {"usage": usage}))
+        timer.daemon = True
+        timer.start()
+
+
 class _Resume:
     """Per-call ``session.resume`` state. ``owns_db``: the DEDICATED profile handle is ours
     to close (handler ``finally``) until handed to the hydration worker or the agent."""
@@ -626,12 +643,19 @@ def _resume_live_unpersisted(ctx: _Resume, live_sid: str, live: dict) -> dict:
     # The chat's own pick, not the profile default: a warm reattach that reported `_resolve_model()` flipped the
     # Desktop picker on every reload while the session was still live, and back once it had been dropped.
     model, provider = _live_session_identity(live)
+    # A reload warm-reattaches through here, and this info is what repaints the status bar. Without
+    # `usage` the context/t-s/cache readouts had to come from the transcript — which has no rolling
+    # t/s and no provider cache TTL — so they blanked on every refresh.
+    info = {"model": model, "provider": provider, "lazy": True,
+            "desktop_contract": DESKTOP_BACKEND_CONTRACT,
+            "profile_name": profile_name_for_home(live.get("profile_home")) or _response_profile_name(ctx.profile)}
+    with contextlib.suppress(Exception):
+        if (usage_snapshot := _session_usage_snapshot(live)):
+            info["usage"] = usage_snapshot
+    _repaint_usage_after_resume(live_sid, info)
     return _ok(ctx.rid, _attach_todo_state({
         "session_id": live_sid, "stored_session_id": str(live.get("session_key") or ""),
-        "message_count": len(messages), "messages": messages,
-        "info": {"model": model, "provider": provider, "lazy": True,
-                 "desktop_contract": DESKTOP_BACKEND_CONTRACT,
-                 "profile_name": profile_name_for_home(live.get("profile_home")) or _response_profile_name(ctx.profile)}}, live))
+        "message_count": len(messages), "messages": messages, "info": info}, live))
 
 
 def _resume_adopt_stranded(ctx: _Resume) -> None:
@@ -780,6 +804,7 @@ def _resume_reuse_live_locked(ctx: _Resume, sid: str, session: dict) -> dict:
                                     transport=current_transport() or _stdio_transport,
                                     inline_images=ctx.inline_images)
     payload["resumed"] = ctx.target
+    _repaint_usage_after_resume(sid, payload.get("info") or {})
     if ctx.defer_history:
         payload.update(messages=[], hydrating=bool(session.get("resume_hydrating")),
                        message_count=int(session.get("resume_message_count") or payload["message_count"]))

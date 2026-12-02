@@ -328,6 +328,17 @@ def snapshot_usage(authority, ref, agent) -> dict | None:
     session paints its own cache hit and ``t/s`` instead of the last-viewed session's. An agent that has
     called the model answers as its ``session.usage`` frames do; otherwise (no agent since a restart, or one
     not used yet) the stored row answers, with no ``t/s`` since latency is not stored."""
+    try:  # why a refreshed viewer lost fields: which branch answered, and with what
+        import logging as _logging
+
+        _logging.getLogger(__name__).info(
+            "usage snapshot: session=%s agent=%s calls=%s provider=%s branch=%s",
+            ref.session_id, agent is not None, getattr(agent, "session_api_calls", None),
+            getattr(agent, "provider", None),
+            "live" if (agent is not None and getattr(agent, "session_api_calls", 0)) else "stored",
+        )
+    except Exception:
+        pass
     if agent is not None and getattr(agent, "session_api_calls", 0):
         result = usage_stats(agent)
         result["compression_count"] = carried_compression_count(authority.sessions.get(ref.session_id), agent)

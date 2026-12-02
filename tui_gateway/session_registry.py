@@ -826,6 +826,16 @@ def _live_session_payload(
         "started_at": float(session.get("created_at") or time.time()),
         "status": _session_live_status(sid, session),
     }
+    # A viewer that reattaches (reload, switch-back) repaints the status bar from this info. Without
+    # `usage` the context/t-s/cache readouts could only come from the transcript, and a rolling t/s
+    # and a provider cache TTL have no home there — they vanished on every reload.
+    try:
+        from tui_gateway.server import _session_usage_snapshot as _usage_snapshot
+
+        if (usage_snapshot := _usage_snapshot(session)):
+            payload["info"] = {**payload["info"], "usage": usage_snapshot}
+    except Exception:  # a missing snapshot must never break a resume
+        pass
     for key, value in (("inflight", inflight), ("queued", queued),
                        ("pending_approval", _pending_approval_request_payload(str(session.get("session_key") or ""))),
                        ("open_requests", _open_requests(sid)),

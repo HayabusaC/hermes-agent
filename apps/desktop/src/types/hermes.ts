@@ -1695,9 +1695,9 @@ export interface BackendUpdateCommit {
   at: number
 }
 
-/** Shape of `POST /api/backend/restart` — restarting the backend process itself (the
- *  systemd-managed dashboard/serve unit), as opposed to the messaging gateway. The restart is
- *  asked for by a detached child, so `ok` means the request was accepted: the client's socket
+/** Shape of `POST /api/plugins/backend-restart/restart` — restarting the backend process itself
+ *  (the systemd-managed dashboard/serve unit), as opposed to the messaging gateway. The restart
+ *  is asked for by a detached child, so `ok` means the request was accepted: the client's socket
  *  drops as the unit stops and reconnects to the replacement. */
 export interface BackendRestartResponse {
   ok: boolean

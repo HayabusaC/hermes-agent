@@ -155,13 +155,15 @@ export function restartGateway(profile?: null | string): Promise<ActionResponse>
 }
 
 /** Restart the backend process serving this client — the systemd-managed dashboard/serve unit,
- *  not the messaging gateway. The response lands before the unit stops, so a caller should expect
- *  the socket to go away right after `ok`; the backend refuses (409/403) when it is not
- *  service-managed or the dashboard user has no passwordless sudo for the unit. */
+ *  not the messaging gateway. Served by the `backend-restart` plugin
+ *  (`/api/plugins/backend-restart/restart`) so the route lives with the rest of the plugin.
+ *  The response lands before the unit stops, so a caller should expect the socket to go away
+ *  right after `ok`; the backend refuses (409/403) when it is not service-managed or the
+ *  dashboard user has no passwordless sudo for the unit. */
 export function restartBackend(): Promise<BackendRestartResponse> {
   return hermesApi<BackendRestartResponse>({
     ...profileScoped(),
-    path: '/api/backend/restart',
+    path: '/api/plugins/backend-restart/restart',
     method: 'POST'
   })
 }

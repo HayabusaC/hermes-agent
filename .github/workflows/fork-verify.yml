@@ -44,8 +44,14 @@ jobs:
           set -eu
           fail=0
           check() { if grep -rq "$2" "$1"; then echo "  ok   $1 ~ $3"; else echo "::error file=$1::$3 missing"; fail=1; fi; }
-          check hermes_cli/sessions_release.py "def cmd_release" "sessions release command"
-          check hermes_cli/sessions_cmd.py '"release": _cmd_release' "release wiring"
+          check_absent() { if [ -e "$1" ] && grep -q "$2" "$1"; then echo "::error file=$1::$3 came back"; fail=1; else echo "  ok   $1 ! $3"; fi; }
+          # A feature that now lives in a plugin is checked as "the core copy is gone",
+          # not as "the symbol is still here": the plugin is not in this repo.
+          check agent/usage_sources.py "def register_usage_source" "usage-source registry seam"
+          check apps/desktop/src/plugins/host-resources/plugin.tsx "STATUSBAR_AREAS" "bundled host-resources chip"
+          check_absent hermes_cli/web_routers/actions.py "/api/backend/restart" "backend-restart route (plugin owns it)"
+          check_absent hermes_cli/sessions_release.py "def cmd_release" "sessions release module (plugin owns it)"
+          check hermes_cli/sessions_cmd.py '"adopt": _cmd_adopt' "session verb wiring survives"
           check hermes_cli/web_routers/analytics.py "total_cost" "invoice-first total_cost"
           check providers/base.py "api_mode_for_model" "per-model api mode hook"
           check hermes_cli/inventory.py "get_model_pricing" "model pricing hook"

@@ -1171,6 +1171,8 @@ def _append_model_switch_marker(session: dict | None, *, model: str, provider: s
         history[:] = [h for h in history if not _is_model_switch_marker(h)]
         history.append(entry)
         session["history_version"] = int(session.get("history_version", 0)) + 1
+    from persistence.core.errors import SessionRowMissing
+
     try:
         agent = session.get("agent")
         db = getattr(agent, "_session_db", None) if agent is not None else None
@@ -1192,6 +1194,13 @@ def _append_model_switch_marker(session: dict | None, *, model: str, provider: s
                 entry["_row_id"] = persistence.messages.append(target, NewMessage(
                     role="user", content=marker, display_kind="model_switch", message_uid=stamp_message_uid(entry)))
                 entry[_DB_PERSISTED_MARKER] = True
+    except SessionRowMissing:
+        # A brand-new chat can switch model before its first turn. The row is created under the session KEY
+        # while this marker targets the live runtime id (`_submit_row_target_key`), so the parent row may not
+        # exist yet and the insert is refused by the FK. Nothing durable is lost: the in-memory strip above
+        # keeps the single freshest marker, and the first turn's history write carries it into the transcript.
+        logger.debug("model switch marker deferred (session row not persisted yet): %s",
+                     (session or {}).get("session_key"))
     except Exception:
         # warning, not debug: filing the pivot in the LIVE session (#123545) means this write can now hit
         # CompressionSessionClosedError on a closed parent, which the old session_key target could not.

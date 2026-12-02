@@ -691,6 +691,13 @@ def is_local_endpoint(base_url: str) -> bool:
         return False
     if host is None:
         return False
+    # Marker schemes ("acp://antigravity" for an ACP agent subprocess, "acp+tcp://…") are never
+    # dialled, and their unqualified host reads as local. That misfires downstream: the prompt-cache
+    # clock's `_estimated_end` treats a local endpoint as a managed llama-server whose unload time is
+    # unknown, so it answers None and the status bar never gets a "cache warm until" pill even though
+    # the route caches exactly like any other. Only http(s) can be a local model server.
+    if parsed is not None and str(getattr(parsed, "scheme", "") or "").lower() not in ("http", "https"):
+        return False
     # Unqualified hostnames (no dots) are local by definition — Docker Compose service names, /etc/hosts
     # entries, mDNS — as is `*.local` (RFC 6762 mDNS, LAN-only). IPv6 literals have no dots either, so
     # they are excluded here and classified by scope below (a global address is not local).

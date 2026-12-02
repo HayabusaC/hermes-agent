@@ -16,7 +16,6 @@ import { useContextBreakdown } from '@/app/shell/hooks/use-context-breakdown'
 import { useFocusedSessionRow } from '@/app/shell/hooks/use-focused-session-row'
 import { usePromptCacheStatusbarItem } from '@/app/shell/prompt-cache-statusbar'
 import { RcrunStatusChip } from '@/app/shell/rcrun-drawer'
-import { useSystemResourcesStatusbarItem } from '@/app/shell/system-resources-statusbar'
 import { UsageCostIcon, UsageCostPanel, useTodayUsageLabel } from '@/app/shell/usage-cost-panel'
 import { $paneVisible } from '@/components/pane-shell/tree/store'
 import { Badge } from '@/components/ui/badge'
@@ -403,7 +402,6 @@ export function useStatusbarItems({
     activeSocket
   )
 
-  const systemResourcesItem = useSystemResourcesStatusbarItem()
   const promptCacheItem = usePromptCacheStatusbarItem(currentUsage.cache_warm_until)
 
   const gatewayMenuContent = useMemo(
@@ -817,7 +815,6 @@ export function useStatusbarItems({
         render: () => <RcrunStatusChip />,
         toggleLabel: 'Remote jobs'
       },
-      systemResourcesItem,
       {
         ...approvalModeItem,
         hidden: gatewayState !== 'open',
@@ -858,7 +855,6 @@ export function useStatusbarItems({
       planGauge,
       planUsed,
       promptCacheItem,
-      systemResourcesItem,
       t.modelPicker,
       terminalShowing,
       todayUsage,

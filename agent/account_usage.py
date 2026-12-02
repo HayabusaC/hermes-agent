@@ -688,10 +688,12 @@ def fetch_account_usage(
             profile = get_provider_profile(slug)
             snapshot = _call_plugin_usage_hook(profile, base_url, api_key) if profile else None
             if snapshot is None:
-                # A `providers:` entry may declare its own usage endpoint (wallet balance / spend).
-                from agent.custom_usage import fetch_custom_provider_usage
+                # A `providers:` entry whose usage source reports a wallet (balance / spend).
+                from agent.usage_sources import usage_source_for
 
-                snapshot = fetch_custom_provider_usage(slug, base_url=base_url or "", api_key=api_key or "")
+                source = usage_source_for(slug)
+                if source is not None:
+                    snapshot = source.fetch(slug, base_url=base_url or "", api_key=api_key or "")
     except Exception as exc:  # one provider's failure must not fail the picker
         # Silent None made a broken usage read indistinguishable from "this plan has no windows"
         # (Codex's chip vanished for exactly that reason). Name the provider and the error.

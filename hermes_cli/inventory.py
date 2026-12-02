@@ -316,15 +316,15 @@ def _apply_usage(rows: list[dict]) -> None:
     wanted: list[str] = []
     entry_requests: list[dict] = []
     pooled_sizes = {slug: len(entries) for slug, entries in read_credential_pool().items() if entries}
-    from agent.custom_usage import custom_usage_url
+    from agent.usage_sources import usage_source_for
 
     for row in rows:
         slug = str(row.get("slug") or "")
         if not slug or row.get("authenticated") is False:
             continue
-        # User-defined providers used to be skipped outright (they have no pool). One that declares
-        # its own usage endpoint still reports a wallet, so let those through.
-        if row.get("is_user_defined") and not custom_usage_url(slug):
+        # User-defined providers used to be skipped outright (they have no pool). One that a
+        # usage source claims still reports a wallet, so let those through.
+        if row.get("is_user_defined") and usage_source_for(slug) is None:
             continue
         supports_usage = has_account_usage(slug)
         # A single-entry pool (or no pool) is the single-account case: the legacy gauge stays

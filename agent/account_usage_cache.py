@@ -63,10 +63,10 @@ def has_account_usage(provider: str) -> bool:
     profile = get_provider_profile(slug) if slug else None
     if profile is not None and type(profile).fetch_account_usage is not ProviderProfile.fetch_account_usage:
         return True
-    # A user-defined provider with its own usage endpoint reports wallet details, not windows.
-    from agent.custom_usage import custom_usage_url
+    # A user-defined provider that a usage source claims reports wallet details, not windows.
+    from agent.usage_sources import usage_source_for
 
-    return custom_usage_url(slug) is not None
+    return usage_source_for(slug) is not None
 
 
 def _identity_id_for(provider: str, entry: Any) -> str:

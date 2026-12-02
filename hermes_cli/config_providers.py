@@ -125,7 +125,7 @@ _KNOWN_PROVIDER_KEYS = {
     "discover_models", "extra_body", "extra_headers", "capabilities", "ssl_ca_cert", "ssl_verify",
     "catalog_provider", "session_affinity_header",
     # Optional usage endpoint for a reseller that reports a wallet balance / spend
-    # (`agent/custom_usage.py`): "/v1/usage" or an absolute URL.
+    # (read by the `custom-usage` plugin): "/v1/usage" or an absolute URL.
     "usage_url",
     # Currency the usage endpoint's figures are really in (a reseller labeling CNY as USD), and
     # the rate to convert them for the USD-denominated cost ledger.

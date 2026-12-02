@@ -362,11 +362,15 @@ def record_response_usage(
     # it actually charged — the estimated ledger cannot price those model ids. Background read, so
     # the turn never waits on the vendor's endpoint.
     try:
-        from agent.custom_usage_accounting import record_actual_cost
+        from agent.usage_sources import usage_sources
 
-        record_actual_cost(agent, model=agent.model)
+        for _source in usage_sources():
+            try:
+                _source.record_actual_cost(agent, model=agent.model)
+            except Exception:  # one source must not stop another
+                logger.debug("usage source actual-cost hook failed", exc_info=True)
     except Exception:  # accounting is best-effort, never a turn failure
-        logger.debug("custom actual-cost hook failed", exc_info=True)
+        logger.debug("actual-cost accounting unavailable", exc_info=True)
 
     if agent.verbose_logging:
         logging.debug(f"Token usage: prompt={usage_dict['prompt_tokens']:,}, completion={usage_dict['completion_tokens']:,}, total={usage_dict['total_tokens']:,}")

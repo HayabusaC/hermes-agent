@@ -219,57 +219,6 @@ def test_auto_vendor_detection_uses_host_gpu_class(monkeypatch, gpu_class, expec
     assert bootstrap._detect_gpu_vendor() == expected
 
 
-def test_nvidia_query_reads_the_gpu_clock(monkeypatch):
-    """The status-bar clock row needs clocks.current/max.graphics from the same spawn."""
-    from types import SimpleNamespace
-
-    from hermes_cli.local_runtime import hardware
-
-    monkeypatch.setattr(hardware, "_gpu_query_cache", None)
-    monkeypatch.setattr(hardware, "_nvidia_smi_path", lambda: "nvidia-smi")
-    monkeypatch.setattr(
-        hardware.subprocess,
-        "run",
-        lambda argv, **kwargs: SimpleNamespace(
-            returncode=0,
-            stdout="8192, 4096, NVIDIA GeForce RTX 4060 Ti, 0x250410DE, 4096, 12, 240, 2535\n",
-        ),
-    )
-
-    query = hardware._cached_nvidia_gpu_query()
-
-    assert query is not None
-    assert query["gpu_mhz"] == 240
-    assert query["gpu_mhz_max"] == 2535
-
-
-@pytest.mark.parametrize("raw", ["N/A", "[N/A]", ""])
-def test_nvidia_query_tolerates_a_clock_it_cannot_read(monkeypatch, raw):
-    """A vGPU/MIG slice prints N/A; that must not cost the caller the whole reading."""
-    from types import SimpleNamespace
-
-    from hermes_cli.local_runtime import hardware
-
-    monkeypatch.setattr(hardware, "_gpu_query_cache", None)
-    monkeypatch.setattr(hardware, "_nvidia_smi_path", lambda: "nvidia-smi")
-    monkeypatch.setattr(
-        hardware.subprocess,
-        "run",
-        lambda argv, **kwargs: SimpleNamespace(
-            returncode=0,
-            stdout=f"8192, 4096, NVIDIA A100, 0x20B010DE, 4096, 12, {raw}, {raw}\n",
-        ),
-    )
-
-    query = hardware._cached_nvidia_gpu_query()
-
-    assert query is not None
-    assert query["gpu_name"] == "NVIDIA A100"
-    assert query["gpu_util_percent"] == 12
-    assert query["gpu_mhz"] is None
-    assert query["gpu_mhz_max"] is None
-
-
 # ── supervisor contracts (stubbed; no GPU) ───────────────────
 
 

@@ -16,6 +16,7 @@ import { Tip, TipKeybindLabel } from '@/components/ui/tooltip'
 import { requestGatewayForActiveRoute } from '@/store/active-route-request'
 import { syncApprovalModeForProfile } from '@/store/approval-mode'
 import { $gateway } from '@/store/gateway'
+import { $showsAdvancedChrome } from '@/store/interface-mode'
 import { $portalStatusBarOpen, setPortalStatusBarOpen } from '@/store/portal-status-bar'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $gatewayState } from '@/store/session'
@@ -27,22 +28,22 @@ import { usePortalStatusBarCopy } from './portal-status-bar-copy'
 /** The classic statusbar's items that describe the chat being worked in, in the bar's order: where
  *  it runs first, then what the turn is doing, then what it may do unasked.
  *
- *  Fork additions (this repo keeps a wider bar than upstream's): the model/gateway pill, the cost
- *  chip, the prompt-cache deadline and the rcrun job chip were on the classic bar and are what this
- *  fork is watched through. They are listed here so the redesigned bar carries them like any chat
- *  readout; the user can still switch any of them off from the bar's own menu.
- *  Everything not listed here stays in the rail's System popover. */
+ *  Fork behaviour (this repo keeps the CLASSIC bar): listed ids come first in this order, then every
+ *  other enabled readout follows — see `statusBarItems`. Upstream curates the bar down to this list
+ *  and parks the rest in the System popover; side by side, its `plan-usage` and `approval-mode` sit
+ *  with ours, and `system-resources` is gone (the resource chip is a plugin contribution now). */
 const CHAT_STATUS_IDS: readonly string[] = [
   'workspace-cwd',
   'gateway-switcher',
   'running-timer',
   'context-usage',
   'cache-hit-rate',
+  'prompt-cache',
   'tokens-per-second',
   'session-timer',
-  'approval-mode',
   'usage-cost',
-  'prompt-cache',
+  'plan-usage',
+  'approval-mode',
   'rcrun-jobs'
 ]
 
@@ -155,21 +156,24 @@ const PortalStatusBarMenuContext = createContext(false)
  *  Portalled to the body so it stands in the canvas under the workspace frame on every page. */
 export function PortalStatusBar({ children }: { children?: ReactNode }) {
   const portal = useStore($portalShell)
+  const advanced = useStore($showsAdvancedChrome)
   const open = useStore($portalStatusBarOpen)
+  const shown = portal && advanced
+  const effectiveOpen = shown && open
   const copy = usePortalStatusBarCopy()
   const label = open ? copy.collapse : copy.open
 
-  useCollapsedApprovalModeSync(portal, open)
+  useCollapsedApprovalModeSync(portal, effectiveOpen)
 
   useEffect(() => {
     const root = document.documentElement
 
-    root.toggleAttribute(OPEN_ATTRIBUTE, open)
+    root.toggleAttribute(OPEN_ATTRIBUTE, effectiveOpen)
 
     return () => root.removeAttribute(OPEN_ATTRIBUTE)
-  }, [open])
+  }, [effectiveOpen])
 
-  if (!portal) {
+  if (!shown) {
     return null
   }
 
@@ -246,12 +250,16 @@ export function PortalStatusBarItems(props: { contributed: ReadonlySet<string>; 
  *  bar does not show. While the preference is open but the responsive CSS has taken the bar off
  *  screen, the bar's own items join them: there is no other pointer path to that readout. */
 export function PortalSystemStatus(props: { contributed: ReadonlySet<string>; items: readonly StatusbarItem[] }) {
+  const advanced = useStore($showsAdvancedChrome)
   const open = useStore($portalStatusBarOpen)
   const hiddenByViewport = useBarHiddenByViewport()
 
   return (
     <div data-slot="portal-system-status">
-      <StatusbarControls items={systemStatusItems(props.items, props.contributed, open && !hiddenByViewport)} sidebar />
+      <StatusbarControls
+        items={systemStatusItems(props.items, props.contributed, advanced && open && !hiddenByViewport)}
+        sidebar
+      />
     </div>
   )
 }

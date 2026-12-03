@@ -10,8 +10,14 @@ import { isBrowserWindow } from './windows'
 
 export { PORTAL_SHELL_RELEASE_ENABLED }
 
-/** The persisted explicit choice: null until the user picks, `false` = classic rollback. */
-export const $shellChoice = persistentAtom<boolean | null>('hermes.desktop.agentShell.v1', null, {
+/** The persisted explicit choice: `false` until the user picks, `true` = the redesigned shell.
+ *
+ *  Fork default (this repo): an empty store resolves to CLASSIC. Upstream's fallback is `null`,
+ *  which its resolver reads as "portal"; this fork keeps the classic workspace as what the client
+ *  opens with, and the redesign stays one click away in Settings → Appearance → Interface mode (or
+ *  `?shell=redesign` for one load). A stored `true` still wins, so anyone who already chose the
+ *  redesign keeps it. */
+export const $shellChoice = persistentAtom<boolean | null>('hermes.desktop.agentShell.v1', false, {
   decode: raw => (raw === 'true' ? true : raw === 'false' ? false : null),
   encode: value => (value === null ? null : String(value))
 })

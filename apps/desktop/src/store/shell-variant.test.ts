@@ -33,10 +33,11 @@ afterEach(() => {
   vi.resetModules()
 })
 
-it('boots the portal shell when no choice is stored', async () => {
+it('boots the CLASSIC shell when no choice is stored (fork default)', async () => {
   const { $portalPreferred, $portalShell } = await launch()
-  expect($portalPreferred.get()).toBe(true)
-  expect($portalShell.get()).toBe(true)
+  expect($portalPreferred.get()).toBe(false)
+  expect($portalShell.get()).toBe(false)
+  expect(paintedShell()).toBeNull()
 })
 
 it('keeps an explicit classic rollback across launches and can restore the portal shell', async () => {
@@ -60,10 +61,12 @@ it('marks <html> on load and follows runtime toggles both ways; classic leaves n
 
   localStorage.removeItem(shellKey)
   await launch()
-  expect(paintedShell()).toBe('portal')
+  // An empty store is the fork's classic default, so no shell attribute is painted.
+  expect(paintedShell()).toBeNull()
 })
 
 it('keeps the popped-out Browser window classic without changing the preference', async () => {
+  localStorage.setItem(shellKey, 'true')
   const browser = await launch('?win=browser&tab=t1')
   expect(browser.$portalPreferred.get()).toBe(true)
   expect(browser.$portalShell.get()).toBe(false)

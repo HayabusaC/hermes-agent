@@ -6,7 +6,6 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 
 import {
-  STATUSBAR_WAITING,
   StatusbarControls,
   type StatusbarItem,
   StatusbarItemView,
@@ -102,26 +101,35 @@ function useCollapsedApprovalModeSync(portal: boolean, barOpen: boolean): void {
   }, [gatewayState, profile, portal, barOpen, routeIdentity])
 }
 
-const onBar = (item: StatusbarItem, contributed: ReadonlySet<string>) =>
-  CHAT_STATUS_IDS.includes(item.id) || contributed.has(item.id)
+const onBar = (item: StatusbarItem) => !CARRIED_BY_CHROME.has(item.id)
 
 /** The classic bar's hide rule: a readout the user switched off stays off. An item without a
- *  toggle is never listed there and always shows; locked ones (the update pills) cannot be hidden. */
+ *  toggle is never listed there and always shows; locked ones (the update pills) cannot be hidden.
+ *
+ *  Fork behaviour — the bar is the CLASSIC bar: every readout the user has enabled shows, in the
+ *  same order as before (the chat's own readouts first), and only the three items the new chrome
+ *  already carries (Command Center, gateway health, the terminal) stay out of it. Upstream curates
+ *  the bar down to CHAT_STATUS_IDS and parks the rest in the System popover; this fork is watched
+ *  through those readouts, so they belong on the bar.
+ *
+ *  A readout with no value yet renders its `—` placeholder rather than disappearing: the hook
+ *  documents that contract ("opted in means a placeholder until the first cached turn reports, not
+ *  a vanished item"), and dropping it here made an enabled toggle look like a lost one. */
 export function statusBarItems(
   items: readonly StatusbarItem[],
-  contributed: ReadonlySet<string>,
+  _contributed: ReadonlySet<string>,
   hiddenIds: readonly string[] = []
 ): StatusbarItem[] {
   const shown = items.filter(
     item =>
       !item.hidden &&
       (item.lockedVisible || !item.toggleLabel || !hiddenIds.includes(item.id)) &&
-      item.label !== STATUSBAR_WAITING
+      !CARRIED_BY_CHROME.has(item.id)
   )
 
   return [
     ...CHAT_STATUS_IDS.flatMap(id => shown.filter(item => item.id === id)),
-    ...shown.filter(item => contributed.has(item.id) && !CHAT_STATUS_IDS.includes(item.id))
+    ...shown.filter(item => !CHAT_STATUS_IDS.includes(item.id))
   ]
 }
 
@@ -129,10 +137,12 @@ export function statusBarItems(
  *  collapsing it never strands a readout. */
 export function systemStatusItems(
   items: readonly StatusbarItem[],
-  contributed: ReadonlySet<string>,
+  _contributed: ReadonlySet<string>,
   barOpen: boolean
 ): StatusbarItem[] {
-  return items.filter(item => !CARRIED_BY_CHROME.has(item.id) && !(barOpen && onBar(item, contributed)))
+  // With the bar carrying every non-chrome readout, the popover holds what the collapsed bar
+  // would otherwise hide — and nothing while the bar is open.
+  return items.filter(item => !CARRIED_BY_CHROME.has(item.id) && !barOpen)
 }
 
 /** Whether the open bar's frame owns the right-click menu root. The frame must stay the trigger —
@@ -203,9 +213,7 @@ export function PortalStatusBarItems(props: { contributed: ReadonlySet<string>; 
   // `statusBarItems` has already dropped hidden readouts, so the menu lists the raw candidates
   // instead: a hidden one has to be there to be switched back on. Waiting readouts stay listed
   // too — their toggle does not depend on a value having arrived.
-  const toggleItems = props.items.filter(
-    item => !item.hidden && item.toggleLabel && onBar(item, props.contributed)
-  )
+  const toggleItems = props.items.filter(item => !item.hidden && item.toggleLabel && onBar(item))
 
   const menu = (
     <ContextMenuContent className="w-52">

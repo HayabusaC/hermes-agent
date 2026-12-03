@@ -37,11 +37,14 @@ const PLUGINS = new Set(['some-plugin:item'])
 const ids = (items: readonly StatusbarItem[]) => items.map(entry => entry.id)
 
 describe('the redesign’s split of the statusbar', () => {
-  it('puts the chat’s readouts on the bar, workspace first, then plugins’, without waiting or hidden ones', () => {
+  it('puts every enabled readout on the bar — chat readouts first, then the rest, without the chrome own', () => {
     expect(ids(statusBarItems(BAR, PLUGINS))).toEqual([
       'workspace-cwd',
+      'context-usage',
       'cache-hit-rate',
       'approval-mode',
+      'agents',
+      'version-client',
       'some-plugin:item'
     ])
   })
@@ -49,12 +52,15 @@ describe('the redesign’s split of the statusbar', () => {
   it('keeps a readout the user hid in classic off the bar', () => {
     expect(ids(statusBarItems(BAR, PLUGINS, ['cache-hit-rate', 'approval-mode']))).toEqual([
       'workspace-cwd',
+      'context-usage',
+      'agents',
+      'version-client',
       'some-plugin:item'
     ])
   })
 
-  it('keeps everything else in the System popover, minus what the chrome already carries', () => {
-    expect(ids(systemStatusItems(BAR, PLUGINS, true))).toEqual(['agents', 'version-client'])
+  it('keeps the System popover empty while the bar carries everything', () => {
+    expect(ids(systemStatusItems(BAR, PLUGINS, true))).toEqual([])
   })
 
   it('returns the bar’s items to the popover while it is collapsed', () => {

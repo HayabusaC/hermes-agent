@@ -990,7 +990,7 @@ export const esOverrides = {
         description: 'Espacio de trabajo con menos brillo'
       },
       system: {
-        label: 'Sistema',
+        label: 'Automático',
         description: 'Seguir la apariencia del SO'
       }
     },
@@ -3884,6 +3884,7 @@ export const esOverrides = {
     stopDictation: 'Detener dictado',
     transcribingDictation: 'Transcribiendo dictado',
     voiceControls: 'Voz',
+    sessionControls: 'Controles de sesión',
     voiceEngine: 'Motor del chat de voz',
     voiceEngineChained: 'Voz a texto + voz de Hermes',
     voiceEngineLive: 'GPT-Live (full-duplex, delega en Hermes)',

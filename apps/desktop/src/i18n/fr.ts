@@ -989,7 +989,7 @@ export const frOverrides = {
         description: 'Espace de travail sans éblouissement'
       },
       system: {
-        label: 'Système',
+        label: 'Automatique',
         description: "Suivre l'apparence du système"
       }
     },
@@ -3900,6 +3900,7 @@ export const frOverrides = {
     stopDictation: 'Arrêter la dictée',
     transcribingDictation: 'Transcription de la dictée',
     voiceControls: 'Voix',
+    sessionControls: 'Contrôles de session',
     voiceEngine: 'Moteur de conversation vocale',
     voiceEngineChained: 'Reconnaissance vocale + voix Hermes',
     voiceEngineLive: 'GPT-Live (duplex intégral, délègue à Hermes)',

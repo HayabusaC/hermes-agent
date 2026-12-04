@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { STATUSBAR_WAITING, type StatusbarItem } from '@/app/shell/statusbar-controls'
+import { $browserShortViewport, $virtualKeyboardOpen } from '@/lib/browser-viewport'
 import { setInterfaceMode } from '@/store/interface-mode'
 import { setPortalStatusBarOpen } from '@/store/portal-status-bar'
 import { $shellChoice } from '@/store/shell-variant'
@@ -65,9 +66,10 @@ describe('the redesign’s split of the statusbar', () => {
       'plan-usage',
       'system-resources',
       'approval-mode',
-      'some-plugin:item'
+      'some-plugin:item',
+      'version-client'
     ])
-    expect(ids(systemStatusItems(withReadouts, PLUGINS, true))).toEqual(['agents', 'version-client'])
+    expect(ids(systemStatusItems(withReadouts, PLUGINS, true))).toEqual(['agents'])
     expect(ids(systemStatusItems(withReadouts, PLUGINS, false))).toEqual(
       expect.arrayContaining(['prompt-cache', 'plan-usage', 'system-resources'])
     )
@@ -131,6 +133,8 @@ describe('a viewport the responsive CSS hides the bar on', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    $browserShortViewport.set(false)
+    $virtualKeyboardOpen.set(false)
     setInterfaceMode('simple')
     setPortalStatusBarOpen(true)
     $shellChoice.set(null)
@@ -167,6 +171,26 @@ describe('a viewport the responsive CSS hides the bar on', () => {
 
     expect(screen.queryByText('workspace-cwd')).toBeNull()
     expect(screen.queryByText('Approval mode')).toBeNull()
+  })
+
+  it.each([
+    ['short viewport', $browserShortViewport],
+    ['raised keyboard', $virtualKeyboardOpen]
+  ])('moves them into the popover while a browser %s hides the bar', (_signal, hidesBar) => {
+    stubViewport(false)
+
+    render(
+      <MemoryRouter>
+        <PortalSystemStatus contributed={PLUGINS} items={BAR} />
+      </MemoryRouter>
+    )
+
+    expect(screen.queryByText('workspace-cwd')).toBeNull()
+    act(() => hidesBar.set(true))
+    expect(screen.getByText('workspace-cwd')).toBeTruthy()
+    expect(screen.getByText('Approval mode')).toBeTruthy()
+    act(() => hidesBar.set(false))
+    expect(screen.queryByText('workspace-cwd')).toBeNull()
   })
 })
 

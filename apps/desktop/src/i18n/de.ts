@@ -987,7 +987,7 @@ export const deOverrides = {
         description: 'Arbeitsbereich mit geringer Blendung'
       },
       system: {
-        label: 'System',
+        label: 'Automatisch',
         description: 'Der Darstellung des Systems folgen'
       }
     },
@@ -3893,6 +3893,7 @@ export const deOverrides = {
     stopDictation: 'Diktat stoppen',
     transcribingDictation: 'Transkribiert Diktat',
     voiceControls: 'Sprache',
+    sessionControls: 'Sitzungssteuerung',
     voiceEngine: 'Sprachchat-Engine',
     voiceEngineChained: 'Sprache-zu-Text + Hermes-Stimme',
     voiceEngineLive: 'GPT-Live (Vollduplex, delegiert an Hermes)',

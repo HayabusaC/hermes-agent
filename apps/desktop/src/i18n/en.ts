@@ -960,7 +960,7 @@ export const en: Translations = {
     modeOptions: {
       light: { label: 'Light', description: 'Bright desktop surfaces' },
       dark: { label: 'Dark', description: 'Low-glare workspace' },
-      system: { label: 'System', description: 'Follow OS appearance' }
+      system: { label: 'Auto', description: 'Follow OS appearance' }
     },
     appearance: {
       redesign: {
@@ -3456,6 +3456,7 @@ export const en: Translations = {
     stopDictation: 'Stop dictation',
     transcribingDictation: 'Transcribing dictation',
     voiceControls: 'Voice',
+    sessionControls: 'Session controls',
     voiceEngine: 'Voice chat engine',
     voiceEngineChained: 'Speech-to-text + Hermes voice',
     voiceEngineLive: 'GPT-Live (full-duplex, delegates to Hermes)',

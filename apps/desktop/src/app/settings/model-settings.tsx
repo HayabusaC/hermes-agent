@@ -656,7 +656,7 @@ export function ModelSettings({
   // setState updater) and hand it straight to the debounced autosave.
   const moaRef = useRef<MoaConfigResponse | null>(null)
 
-  // eslint-disable-next-line no-restricted-syntax -- legitimate non-atom ref write (see eslint rule comment)
+  // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- legitimate non-atom ref write (see eslint rule comment)
   useEffect(() => {
     moaRef.current = moa
   }, [moa])
@@ -1118,7 +1118,7 @@ export function ModelSettings({
   )
 
   return (
-    <div className="grid gap-6">
+    <div className="model-settings-stack">
       {!showMain && errorNotice}
       {showMain && (
         <section className={agentLayout ? 'agent-settings-main-model' : undefined}>

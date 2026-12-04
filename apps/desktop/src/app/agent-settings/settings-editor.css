@@ -83,7 +83,7 @@
 .agent-settings-body > header h2 {
   font-family: var(--portal-font-display);
   font-size: var(--portal-type-display-lg-size);
-  font-weight: var(--portal-weight-light);
+  font-weight: var(--portal-weight-display);
   letter-spacing: var(--portal-tracking-display);
   line-height: 1.1;
 }
@@ -108,6 +108,10 @@
   border: 1px solid var(--ui-stroke-tertiary);
   border-radius: var(--portal-radius-card);
   background: var(--ui-bg-card);
+}
+:root[data-shell='portal'] .agent-settings-card {
+  border-color: var(--portal-stroke-hairline);
+  background: var(--portal-surface-card);
 }
 .agent-settings-card > [class~='@container'] {
   padding-inline: 16px;
@@ -204,6 +208,7 @@
   color: var(--ui-text-tertiary);
   font-family: var(--portal-font-mono);
   font-size: var(--portal-type-micro-size);
+  font-weight: var(--portal-weight-display);
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -119,13 +119,6 @@ jobs:
         # Windows), so `--win nsis` is refused there with
         # "Argument is not admitted by prepared packaging". electron-builder
         # itself supports nsis and fetches its own tools, so call it directly.
-        #
-        # DEBUG=electron-builder: builder-util's logSpawn prints the exact argv it hands
-        # makensis.cmd ("spawning … command: …"). Without it a makensis parse failure names
-        # only "<command line>:40" — the -X values never reach the log. Remove once the
-        # NSIS packaging failure is closed.
-        env:
-          DEBUG: electron-builder
         run: pnpm exec electron-builder --config electron-builder.config.cjs --win nsis --publish never
 
       # electron-builder only writes latest.yml for providers that carry a

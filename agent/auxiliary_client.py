@@ -4304,6 +4304,37 @@ def _warn_stale_openai_base_url(runtime_provider: str) -> None:
         _stale_base_url_warned = True
 
 
+def _provider_aux_route(main_provider: str) -> tuple[str, str] | None:
+    """The (provider, model) an ``auto`` auxiliary task must use instead of *main_provider*.
+
+    Some main providers cannot serve side tasks themselves — a subprocess/harness provider (AGY over
+    ACP) spends a full agent turn per auxiliary call, and the smart-approval guardian would be asking
+    the very model whose tool call is waiting, i.e. self-approval nested inside the gate. Such a
+    profile declares ``aux_route`` (``ProviderProfile.aux_route``) and aux resolution substitutes it
+    here, so ``auxiliary.<task>.provider: auto`` means "follow the main model" everywhere except
+    those routes. Returns None for every provider that declares nothing, which keeps the previous
+    behaviour byte-identical.
+    """
+    provider_id = (main_provider or "").strip()
+    if not provider_id or provider_id.lower() in {"auto", "moa"}:
+        return None
+    try:
+        from providers import get_provider_profile
+
+        profile = get_provider_profile(provider_id)
+        route = getattr(profile, "aux_route", None)
+    except Exception:
+        logger.debug("Auxiliary route override lookup failed for %s", provider_id, exc_info=True)
+        return None
+    if not isinstance(route, dict):
+        return None
+    provider = str(route.get("provider") or "").strip()
+    model = str(route.get("model") or "").strip()
+    if not provider or not model or provider.lower() in {"auto", "main", main_provider.lower()}:
+        return None
+    return provider, model
+
+
 def _main_route_target(runtime: dict[str, Any], task: Optional[str]) -> tuple[str, str, str, Any, str]:
     """Step-1 target: (provider, model, base_url, api_key, api_mode) of the main runtime, after the
     fast-model opt-in and the MoA aggregator substitution."""
@@ -4327,6 +4358,16 @@ def _main_route_target(runtime: dict[str, Any], task: Optional[str]) -> tuple[st
         if _agg_provider and _agg_model:
             main_provider, main_model = _agg_provider, _agg_model
             runtime_base_url = runtime_api_key = runtime_api_mode = ""
+    # A main provider that declares it cannot answer side tasks (``ProviderProfile.aux_route`` —
+    # a subprocess/harness route: one full turn per aux call, and self-approval for the guardian)
+    # hands the task to its declared route instead, so the aux default stays "follow the main model".
+    override = _provider_aux_route(main_provider)
+    if override is not None:
+        logger.info(
+            "Auxiliary %s: main provider %s cannot serve side tasks — using its declared aux route %s (%s)",
+            task or "call", main_provider, override[0], override[1],
+        )
+        return override[0], override[1], "", None, ""
     return main_provider, main_model, runtime_base_url, runtime_api_key, runtime_api_mode
 
 

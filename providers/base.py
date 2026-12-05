@@ -240,6 +240,15 @@ class ProviderProfile:
     # top-level fields rather than ignoring them.
     supports_prompt_cache_key: bool = False
 
+    # Route an ``auto`` auxiliary task must use INSTEAD of this provider, for providers that
+    # cannot answer side tasks themselves: a subprocess/harness provider spends one full agent
+    # turn per aux call, and the smart-approval guardian would be asking the very model whose
+    # tool call is waiting (self-approval, nested inside the gate). ``{"provider": "<id>",
+    # "model": "<id>"}``; an explicit ``auxiliary.<task>`` pin still wins, and None (default)
+    # keeps today's behaviour — aux runs on the main route. Keyword-only so plugin subclasses'
+    # positional fields keep their slots.
+    aux_route: dict | None = field(default=None, kw_only=True)
+
     # Longest prompt-cache tier this route actually keeps ("5m" | "1h"). Hermes clamps the requested
     # tier to it, and the prompt-cache clock declares the sent tier up to it; None leaves a 1h ask on
     # an Anthropic-wire gateway unproven (no keep-alive, compaction or cold-return pruning).

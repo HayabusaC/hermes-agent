@@ -877,7 +877,6 @@ export interface ModelCapabilities {
   context_window?: number | null
   reasoning: boolean
   can_disable_reasoning?: boolean | null
-  context_window?: number | null
   max_output?: number | null
 }
 /** ``hermes_cli/inventory.py::_apply_pricing`` — formatted $/Mtok strings (``""`` unknown, ``"free"``); the sale fields are Nous Portal-only. */

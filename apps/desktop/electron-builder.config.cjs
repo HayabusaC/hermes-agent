@@ -97,6 +97,14 @@ module.exports = {
   appId,
   productName: displayName,
   executableName: displayName,
+  // ASCII only, deliberately: NSIS receives every version key through
+  // `makensis.cmd` on Windows, and with app-builder-lib 27's unconditional
+  // `-INPUTCHARSET UTF8` a non-ASCII byte in argv (the © electron-builder's
+  // default copyright inserts) fails argv conversion inside makensis — which
+  // reports it as `unterminated string parsing line at <command line>:N` during
+  // the uninstaller pass. Reproduced: the same argv with a UTF-8 © parses, with
+  // a CP1252 0xA9 byte it dies in argv conversion. Keep this string ASCII.
+  copyright: 'Copyright (c) 2026 Nous Research',
   protocols: [
     {
       name: `${displayName} Protocol`,

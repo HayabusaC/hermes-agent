@@ -97,14 +97,14 @@ module.exports = {
   appId,
   productName: displayName,
   executableName: displayName,
-  // ASCII only, deliberately: NSIS receives every version key through
-  // `makensis.cmd` on Windows, and with app-builder-lib 27's unconditional
-  // `-INPUTCHARSET UTF8` a non-ASCII byte in argv (the © electron-builder's
-  // default copyright inserts) fails argv conversion inside makensis — which
-  // reports it as `unterminated string parsing line at <command line>:N` during
-  // the uninstaller pass. Reproduced: the same argv with a UTF-8 © parses, with
-  // a CP1252 0xA9 byte it dies in argv conversion. Keep this string ASCII.
-  copyright: 'Copyright (c) 2026 Nous Research',
+  // Pin NSIS to its legacy bundle so electron-builder spawns `Bin/makensis.exe` directly instead of
+  // `makensis.cmd`. Since cross-spawn 7.1.0 (in this tree via app-builder-lib), args routed through a
+  // .cmd are escaped by doubling embedded `"`; the wrapper's `%*` then hands makensis.exe a command
+  // line whose quotes no longer pair up, and every `-XVIAddVersionKey … "value"` becomes
+  // `unterminated string parsing line at <command line>:N` (uninstaller pass). No .cmd → no second
+  // parse → the version-key args arrive verbatim. Verified against cross-spawn 7.0.6/7.1.2/8.0.0:
+  // all >= 7.1.0 use the batch escaping, so pinning back would reintroduce the CVEs 7.1.2 fixes.
+  toolsets: { nsis: '0.0.0' },
   protocols: [
     {
       name: `${displayName} Protocol`,

@@ -140,10 +140,12 @@ export const TABLER_PIXEL = {
   Search: 'search', // history toolbar search (877:5952)
   SearchIcon: 'search',
   Send: 'send',
+  Server: 'cloud-server', // the fork's backend-restart button; upstream has no Server alias
   Settings: 'settings-2', // band settings (906:19488)
   Settings2: 'settings-cog',
-  Server: 'cloud-server', // the fork's backend-restart button; upstream has no Server alias
+  Shield: 'shield', // approval mode (composer pill, status bar)
   ShieldLock: 'shield',
+  ShieldOff: 'shield', // the free set ships one shield; "off" reads through its slashed classic glyph
   SlidersHorizontal: 'sliders-horizontal',
   SmilePlusIcon: 'smile',
   Snowflake: KEEP_CLASSIC, // no snowflake glyph in the free set

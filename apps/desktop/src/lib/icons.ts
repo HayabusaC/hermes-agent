@@ -111,7 +111,9 @@ import {
   IconServer,
   IconSettings,
   IconSettings2,
+  IconShield,
   IconShieldLock,
+  IconShieldOff,
   IconSnowflake,
   IconSquare,
   IconSteeringWheel,
@@ -260,7 +262,9 @@ export const Send = shellIcon(IconSend, 'Send')
 export const Server = shellIcon(IconServer, 'Server')
 export const Settings = shellIcon(IconSettings, 'Settings')
 export const Settings2 = shellIcon(IconSettings2, 'Settings2')
+export const Shield = shellIcon(IconShield, 'Shield')
 export const ShieldLock = shellIcon(IconShieldLock, 'ShieldLock')
+export const ShieldOff = shellIcon(IconShieldOff, 'ShieldOff')
 export const SlidersHorizontal = shellIcon(IconAdjustmentsHorizontal, 'SlidersHorizontal')
 export const SmilePlusIcon = shellIcon(IconMoodPlus, 'SmilePlusIcon')
 export const Snowflake = shellIcon(IconSnowflake, 'Snowflake')

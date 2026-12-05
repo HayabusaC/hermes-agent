@@ -4,6 +4,10 @@ import type { ContextBreakdown } from '@/types/hermes'
 
 interface ContextBreakdownOptions {
   busy: boolean
+  /** The session's compaction count as this window knows it. A rise is a compaction this window may
+   *  not have run (the gateway's cache-edge pass, another viewer, a resume or reconnect hydrating a
+   *  newer count): the transcript shrank, so the cached breakdown is the old size and refetches. */
+  compressions?: number
   enabled: boolean
   requestGateway: <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>
   sessionId: null | string
@@ -86,8 +90,18 @@ export function _resetContextBreakdownInvalidationsForTests(): void {
   invalidationGenerations.clear()
 }
 
-export function useContextBreakdown({ busy, enabled, requestGateway, sessionId }: ContextBreakdownOptions) {
-  const [fetched, setFetched] = useState<{ breakdown: ContextBreakdown; sessionId: string } | null>(null)
+export function useContextBreakdown({
+  busy,
+  compressions,
+  enabled,
+  requestGateway,
+  sessionId
+}: ContextBreakdownOptions) {
+  const [fetched, setFetched] = useState<{
+    breakdown: ContextBreakdown
+    compressions?: number
+    sessionId: string
+  } | null>(null)
   const [loading, setLoading] = useState(false)
   // Bounded retry: `attempt` indexes RETRY_DELAYS_MS; advancing it re-runs the
   // fetch effect. `exhausted` marks the end state — cached numbers evicted,
@@ -182,7 +196,7 @@ export function useContextBreakdown({ busy, enabled, requestGateway, sessionId }
           return
         }
 
-        setFetched({ breakdown, sessionId })
+        setFetched({ breakdown, compressions, sessionId })
         setExhausted(false)
         setLoading(false)
       })
@@ -204,13 +218,16 @@ export function useContextBreakdown({ busy, enabled, requestGateway, sessionId }
       }
     }
     // `attempt` + `generation` drive the refetch re-runs; everything else is a trigger.
-  }, [attempt, busy, enabled, generation, requestGateway, sessionId])
+  }, [attempt, busy, compressions, enabled, generation, requestGateway, sessionId])
 
   // While the retry ladder is still running, the last good breakdown stays on
   // screen (the meter ticking down beats flickering dark for a transient window);
   // once exhausted the cache is gone, so this returns null and the meter goes
   // dark honestly.
-  const served = fetched?.sessionId === sessionId ? fetched.breakdown : null
+  // Session and compaction must both match: another session's numbers are contamination, and a
+  // breakdown measured before a compaction this window learned of is the old size (#70871).
+  const served =
+    fetched?.sessionId === sessionId && fetched.compressions === compressions ? fetched.breakdown : null
 
   return {
     breakdown: served,

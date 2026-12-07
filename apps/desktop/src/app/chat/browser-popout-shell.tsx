@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect } from 'react'
 
 import { PanelEmpty } from '@/app/overlays/panel'
+import { useWindowControlsOverlayFit } from '@/app/shell/hooks/use-window-controls-overlay-fit'
 import { TITLEBAR_HEIGHT } from '@/app/shell/titlebar'
 import { useI18n } from '@/i18n'
 import { windowBrowserTabId } from '@/store/windows'
@@ -16,6 +17,10 @@ import { installPopoutPreviewResponder } from './right-rail/preview-popout-bridg
 export function BrowserPopoutShell() {
   const { t } = useI18n()
   const tabId = windowBrowserTabId()
+
+  // The popped-out Browser keeps the classic band, so its native controls need
+  // the same measurement-driven height as the chat window's.
+  useWindowControlsOverlayFit()
 
   // Serve drive_preview / read_preview for the chat window that still owns the
   // active-session gate after this pane left the main renderer.

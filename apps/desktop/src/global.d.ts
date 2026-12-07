@@ -134,6 +134,7 @@ declare global {
         minimize: () => void
         toggleMaximize: () => void
         close: () => void
+        reportOverlayHeight?: (height: number) => void
       }
       wakeIndicator?: {
         getState: () => Promise<WakeIndicatorState>

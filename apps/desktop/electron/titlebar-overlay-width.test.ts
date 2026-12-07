@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import {
+  fitOverlayHeight,
   MACOS_TAHOE_DARWIN_MAJOR,
   macTitleBarOverlayHeight,
   nativeOverlayWidth,
@@ -148,4 +149,33 @@ test('default zoom leaves the overlay byte-identical to today', () => {
     height: 34,
     symbolColor: '#ffffff'
   })
+})
+
+// -- measurement-fitted overlay height (caption cluster taller than the band) --
+
+test('fitOverlayHeight does nothing when the laid-out band already matches', () => {
+  assert.equal(fitOverlayHeight({ applied: 34, measured: 34, wanted: 34 }), null)
+  // Sub-pixel disagreement is noise, not a reason to rewrite the overlay.
+  assert.equal(fitOverlayHeight({ applied: 48, measured: 34.4, wanted: 34 }), null)
+})
+
+test('fitOverlayHeight scales the applied height by the measurement ratio', () => {
+  // The shipped Windows client at ~140% zoom: a height of 48 drew a ~66px
+  // cluster inside the 34px band, so the close hover ran over the transcript.
+  assert.equal(fitOverlayHeight({ applied: 48, measured: 66, wanted: 34 }), 25)
+  // …and the reverse, for a cluster that came out too SHORT.
+  assert.equal(fitOverlayHeight({ applied: 34, measured: 24, wanted: 34 }), 48)
+})
+
+test('fitOverlayHeight refuses garbage instead of collapsing the overlay', () => {
+  assert.equal(fitOverlayHeight({ applied: 0, measured: 34, wanted: 34 }), null)
+  assert.equal(fitOverlayHeight({ applied: 34, measured: NaN, wanted: 34 }), null)
+  assert.equal(fitOverlayHeight({ applied: 34, measured: 66, wanted: 0 }), null)
+})
+
+test('fitOverlayHeight never re-applies the same integer', () => {
+  // A correction that rounds back onto the value already in place would only
+  // flap the overlay: report it as "nothing to do".
+  assert.equal(fitOverlayHeight({ applied: 34, measured: 34.9, wanted: 34 }), null)
+  assert.equal(fitOverlayHeight({ applied: 34, measured: 35.2, wanted: 34 }), 33)
 })

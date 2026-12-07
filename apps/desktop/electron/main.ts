@@ -606,7 +606,8 @@ import { registerStreamWorkClock } from './stream-work-clock'
 import { installSystemCaTrust } from './system-ca'
 import { terminalGatewayTarget } from './terminal-gateway-target'
 import { registerTerminalIpc } from './terminal-ipc'
-import { applyTitleBarOverlay, isHexColor, nativeOverlayWidth, titleBarOverlayOptions } from './titlebar-overlay-width'
+import { createTitleBarOverlay, registerTitleBarOverlayFit } from './titlebar-overlay'
+import { applyTitleBarOverlay, isHexColor, nativeOverlayWidth } from './titlebar-overlay-width'
 import {
   applyWindowsBackdrop,
   defaultTranslucencyState,
@@ -1420,7 +1421,8 @@ const windowChrome = createWindowChromeBands<BrowserWindow>({
   isMac: IS_MAC,
   portal: adoptShellPreference(tryReadUiPreferences(uiPreferencesPath(uiPreferencesRoot(HERMES_HOME)))?.values),
   relayout: win => {
-    applyTitleBarOverlay(win, getTitleBarOverlayOptions(win))
+    titleBarOverlay.drop(win)
+    applyTitleBarOverlay(win, titleBarOverlay.options(win))
     sendWindowStateChanged(undefined, win)
   }
 })
@@ -1645,28 +1647,21 @@ function getWindowBackgroundColor() {
   return nativeTheme.shouldUseDarkColors ? '#111111' : '#f7f7f7'
 }
 
-// Transparent WCO — renderer chrome shows through. rgba(0,0,0,0) can fall back
-// to GetFrameColor() on some Electron builds; rgba(1,0,0,0) is the escape hatch.
+// Transparent WCO — renderer chrome shows through; rgba(1,0,0,0) is the escape hatch.
 const TITLEBAR_OVERLAY_COLOR = 'rgba(1, 0, 0, 0)'
 
-// WSLg returns false: the RDP host paints nothing for a frameless window and
-// Electron's own overlay drifts its hit-region under RAIL, so the renderer
-// paints its own min/max/close (wslg-window-controls.tsx) over the
-// hermes:window-control IPC channel. See titleBarOverlayOptions.
-function getTitleBarOverlayOptions(win?, kind: WindowChromeKind = windowChrome.kindOf(win)) {
-  return titleBarOverlayOptions({
-    platform: IS_MAC ? 'mac' : IS_WINDOWS ? 'windows' : IS_WSL ? 'wslg' : 'linux',
-    darwinMajor: DARWIN_MAJOR,
-    titlebarHeight: windowChrome.titlebarHeightFor(kind),
-    color: TITLEBAR_OVERLAY_COLOR,
-    foreground:
-      rendererTitleBarTheme && isHexColor(rendererTitleBarTheme.foreground) ? rendererTitleBarTheme.foreground : null,
-    dark: nativeTheme.shouldUseDarkColors,
-    // The native WCO buttons don't scale with the page; scale the overlay so
-    // its height tracks the zoomed renderer titlebar (#81086).
-    zoomFactor: win?.webContents?.getZoomFactor?.()
-  })
-}
+// WSLg returns false (the RDP host paints no frame), so the renderer paints its
+// own min/max/close there. See titleBarOverlayOptions / wslg-window-controls.tsx.
+const titleBarOverlay = createTitleBarOverlay({
+  platform: () => (IS_MAC ? 'mac' : IS_WINDOWS ? 'windows' : IS_WSL ? 'wslg' : 'linux'),
+  darwinMajor: DARWIN_MAJOR,
+  kindOf: win => windowChrome.kindOf(win),
+  titlebarHeight: kind => windowChrome.titlebarHeightFor(kind),
+  color: TITLEBAR_OVERLAY_COLOR,
+  foreground: () =>
+    rendererTitleBarTheme && isHexColor(rendererTitleBarTheme.foreground) ? rendererTitleBarTheme.foreground : null,
+  dark: () => nativeTheme.shouldUseDarkColors
+})
 
 const MEDIA_MIME_TYPES = {
   '.avi': 'video/x-msvideo',
@@ -6615,7 +6610,9 @@ function restorePersistedZoomLevel(window) {
 }
 
 function syncZoomChrome(window) {
-  applyTitleBarOverlay(window, getTitleBarOverlayOptions(window))
+  // The fitted height was solved for the previous zoom; the next measurement refits.
+  titleBarOverlay.drop(window)
+  applyTitleBarOverlay(window, titleBarOverlay.options(window))
   sendWindowStateChanged(undefined, window)
 }
 
@@ -11715,7 +11712,7 @@ function spawnSecondaryWindow({
     minHeight: SESSION_WINDOW_MIN_HEIGHT,
     title: 'Hermes',
     titleBarStyle: 'hidden',
-    titleBarOverlay: getTitleBarOverlayOptions(),
+    titleBarOverlay: titleBarOverlay.options(),
     trafficLightPosition: IS_MAC ? windowChrome.buttonPositionFor('chat') : undefined,
     ...chatWindowSurfaceOptions(),
     icon,
@@ -11818,7 +11815,7 @@ function spawnBrowserWindow(tabId) {
     minHeight: BROWSER_WINDOW_MIN_HEIGHT,
     title: 'Hermes',
     titleBarStyle: 'hidden',
-    titleBarOverlay: getTitleBarOverlayOptions(undefined, 'browser'),
+    titleBarOverlay: titleBarOverlay.options(undefined, 'browser'),
     trafficLightPosition: IS_MAC ? windowChrome.buttonPositionFor('browser') : undefined,
     ...chatWindowSurfaceOptions(),
     icon,
@@ -11927,7 +11924,7 @@ function createInstanceWindow(
     minHeight: WINDOW_MIN_HEIGHT,
     title: 'Hermes',
     titleBarStyle: 'hidden',
-    titleBarOverlay: getTitleBarOverlayOptions(),
+    titleBarOverlay: titleBarOverlay.options(),
     trafficLightPosition: IS_MAC ? windowChrome.buttonPositionFor('chat') : undefined,
     ...chatWindowSurfaceOptions(),
     icon,
@@ -13016,7 +13013,7 @@ function createWindow(bootRenderer?: { index: string; missing: string[] } | null
     // to paint native min/max/close in the top-right of the renderer; on
     // macOS it just reserves a content inset alongside the traffic lights.
     titleBarStyle: 'hidden',
-    titleBarOverlay: getTitleBarOverlayOptions(),
+    titleBarOverlay: titleBarOverlay.options(),
     trafficLightPosition: IS_MAC ? windowChrome.buttonPositionFor('chat') : undefined,
     ...chatWindowSurfaceOptions(),
     icon,
@@ -13062,7 +13059,7 @@ function createWindow(bootRenderer?: { index: string; missing: string[] } | null
       nativeThemeListenerInstalled = true
       nativeTheme.on('updated', () => {
         for (const win of BrowserWindow.getAllWindows()) {
-          applyTitleBarOverlay(win, getTitleBarOverlayOptions(win))
+          applyTitleBarOverlay(win, titleBarOverlay.options(win))
         }
       })
     }
@@ -13657,6 +13654,8 @@ ipcMain.handle('hermes:window:openInstance', async (event, options) => {
   return { ok: true }
 })
 registerWindowControlIpc(ipcMain, sender => BrowserWindow.fromWebContents(sender))
+// The renderer reports the band Chromium laid out; that measurement, not the height we passed, decides it.
+registerTitleBarOverlayFit(ipcMain, sender => BrowserWindow.fromWebContents(sender), titleBarOverlay)
 ipcMain.handle('hermes:window:openBrowser', async (_event, tabId) => {
   if (typeof tabId !== 'string' || !tabId.trim()) {
     return { ok: false, error: 'invalid-tab-id' }
@@ -16003,7 +16002,7 @@ ipcMain.on('hermes:titlebar-theme', (_event, payload) => {
   // window, not just the primary — instance peers and session windows share the
   // one app theme. applyTitleBarOverlay no-ops on the frameless pet overlay.
   for (const win of BrowserWindow.getAllWindows()) {
-    applyTitleBarOverlay(win, getTitleBarOverlayOptions(win))
+    applyTitleBarOverlay(win, titleBarOverlay.options(win))
   }
 })
 

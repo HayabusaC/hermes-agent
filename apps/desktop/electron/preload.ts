@@ -91,7 +91,10 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     custom: customWindowControlsEnabled(),
     minimize: () => ipcRenderer.send('hermes:window-control', 'minimize'),
     toggleMaximize: () => ipcRenderer.send('hermes:window-control', 'toggle-maximize'),
-    close: () => ipcRenderer.send('hermes:window-control', 'close')
+    close: () => ipcRenderer.send('hermes:window-control', 'close'),
+    // CSS px height of the titlebar area Chromium actually laid out for the
+    // native controls; main turns it into the overlay height it passes back.
+    reportOverlayHeight: (height: number) => ipcRenderer.send('hermes:window-controls-overlay-fit', height)
   },
   wakeIndicator: {
     getState: () => ipcRenderer.invoke('hermes:wake-indicator:get'),

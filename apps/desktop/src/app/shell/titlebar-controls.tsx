@@ -56,6 +56,7 @@ import {
 } from '../routes'
 
 import { $sidebarRevealSurface, useBandHiddenTools } from './band-tools'
+import { useWindowControlsOverlayFit } from './hooks/use-window-controls-overlay-fit'
 import {
   $historyPosition,
   canGoBack,
@@ -391,6 +392,10 @@ function PortalParkedBand({ leftTools = [], tools = [] }: Pick<TitlebarControlsP
 
 export function TitlebarControls(props: TitlebarControlsProps) {
   const portal = usePortalShell()
+
+  // Keep the native caption cluster the height of the band it sits in: the
+  // height we pass is laid out against the zoomed page, so it needs measuring.
+  useWindowControlsOverlayFit()
 
   return portal ? <PortalParkedBand leftTools={props.leftTools} tools={props.tools} /> : <ClassicTitlebarControls {...props} />
 }

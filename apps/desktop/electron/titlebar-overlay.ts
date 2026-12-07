@@ -1,24 +1,26 @@
 /**
- * The native window-controls overlay: its options, and the measurement-driven
- * fit that keeps the caption cluster the height of the band it covers.
+ * The native window-controls overlay: its options, and an observation hook that
+ * records what the page says the overlay actually covers.
  *
- * `titleBarOverlay.height` is documented in pixels, but Chromium lays the value
- * out against the zoomed page, so it does not land at face value once the page
- * is zoomed: at ~140% a window asking for round(34 * 1.4) = 48 got a ~66px
- * cluster inside its 34px titlebar, and the close button's system hover rect
- * painted over the transcript. The renderer therefore reports the band the
- * overlay actually laid out (`navigator.windowControlsOverlay`), and the value
- * we applied is scaled by wanted/measured — see fitOverlayHeight in
- * ./titlebar-overlay-width.
+ * Two facts this module exists to keep straight:
+ *
+ * 1. `titleBarOverlay.height` is written in the same CSS px the renderer draws
+ *    its band in — Chromium lays the cluster out against the zoomed page, so it
+ *    already tracks the zoom. Multiplying by the zoom factor as well (the
+ *    #81086 compensation) doubled it: a 34px band at ~140% zoom asked for 48 and
+ *    drew a ~66px cluster, whose caption hover then painted over the transcript.
+ *    The height is therefore passed through unscaled.
+ *
+ * 2. What `navigator.windowControlsOverlay.getTitlebarAreaRect()` reports is not
+ *    a reliable width/height of the drawn cluster, so it cannot be used to
+ *    auto-correct the overlay: on the failing client a cluster drawn ~40% taller
+ *    than its band still measured as agreeing with it. The measurement is logged
+ *    instead, and only a value that says the overlay is LARGER than the band by
+ *    more than a rounding error is acted on.
  */
 import type { BrowserWindow, WebContents } from 'electron'
 
-import {
-  applyTitleBarOverlay,
-  fitOverlayHeight,
-  scaledOverlayHeight,
-  titleBarOverlayOptions
-} from './titlebar-overlay-width'
+import { applyTitleBarOverlay, titleBarOverlayOptions } from './titlebar-overlay-width'
 import type { WindowChromeKind } from './window-chrome'
 
 /** Everything about the hosting app this module cannot know on its own. */
@@ -31,56 +33,47 @@ export interface TitleBarOverlayHost {
   color: string
   foreground(): string | null
   dark(): boolean
+  log(message: string): void
 }
 
+/** How much taller than the band the overlay must measure before we touch it. */
+export const OVERLAY_SHRINK_THRESHOLD = 2
+
 export function createTitleBarOverlay(host: TitleBarOverlayHost) {
-  // The fitted height per window. Absent = never corrected, which means the
-  // documented computation below is still what the overlay carries.
-  const fitted = new WeakMap<BrowserWindow, number>()
-
-  const appliedHeight = (win?: BrowserWindow): number =>
-    (win && fitted.get(win)) ||
-    scaledOverlayHeight(host.titlebarHeight(host.kindOf(win)), win?.webContents?.getZoomFactor?.() ?? 1)
-
-  const options = (win?: BrowserWindow, kind: WindowChromeKind = host.kindOf(win)) => {
-    const base = titleBarOverlayOptions({
+  const options = (win?: BrowserWindow, kind: WindowChromeKind = host.kindOf(win)) =>
+    titleBarOverlayOptions({
       platform: host.platform(),
       darwinMajor: host.darwinMajor,
       titlebarHeight: host.titlebarHeight(kind),
       color: host.color,
       foreground: host.foreground(),
-      dark: host.dark(),
-      zoomFactor: win?.webContents?.getZoomFactor?.()
+      dark: host.dark()
     })
-
-    const height = win ? fitted.get(win) : undefined
-
-    return height && base && typeof base === 'object' ? { ...base, height } : base
-  }
 
   return {
     options,
     /** Re-apply the overlay with whatever the current options resolve to. */
     apply: (win: BrowserWindow) => applyTitleBarOverlay(win, options(win)),
     /**
-     * A new zoom or a new band invalidates the fitted value: drop it so the
-     * documented guess paints first and the next measurement refits.
+     * One renderer measurement of the titlebar area. Always logged — it is the
+     * only outside view of the native cluster we get — and acted on only when
+     * the overlay measures clearly taller than the band, where shrinking it by
+     * the observed ratio can only help.
      */
-    drop: (win: BrowserWindow) => void fitted.delete(win),
-    /** One renderer measurement; a no-op while the two bands agree. */
     measure: (win: BrowserWindow, measured: unknown) => {
-      const next = fitOverlayHeight({
-        applied: appliedHeight(win),
-        measured: Number(measured),
-        wanted: host.titlebarHeight(host.kindOf(win))
-      })
+      const wanted = host.titlebarHeight(host.kindOf(win))
+      const reported = Number(measured)
 
-      if (next === null) {
+      host.log(`[wco] titlebar-area=${reported} band=${wanted}`)
+
+      if (!Number.isFinite(reported) || reported <= wanted + OVERLAY_SHRINK_THRESHOLD) {
         return
       }
 
-      fitted.set(win, next)
-      applyTitleBarOverlay(win, options(win))
+      const next = Math.max(1, Math.round(wanted * (wanted / reported)))
+
+      host.log(`[wco] overlay measures ${reported} for a ${wanted} band — shrinking to ${next}`)
+      applyTitleBarOverlay(win, { ...options(win), height: next })
     }
   }
 }

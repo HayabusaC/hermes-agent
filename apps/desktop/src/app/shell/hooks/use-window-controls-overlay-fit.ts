@@ -1,20 +1,15 @@
 import { useEffect } from 'react'
 
-// Report the titlebar area Chromium ACTUALLY laid out for the native
-// min/max/close cluster, so the main process can size the overlay from a
-// measurement instead of a unit assumption.
+// Report the titlebar area Chromium laid out for the native min/max/close
+// cluster. Main logs it (the only outside view of the native cluster we get)
+// and shrinks the overlay only if it measures clearly taller than the band.
 //
-// Why a sensor and not a calculation: `titleBarOverlay.height` is documented in
-// pixels, but the cluster a window gets is laid out against the zoomed page, so
-// the value does not land at face value once the page is zoomed (measured on the
-// shipped Windows client: 48 passed for a 34px band drew a ~66px cluster). The
-// caption buttons then ran taller than the titlebar and the close button's
-// system hover rect painted over the transcript.
-//
-// `navigator.windowControlsOverlay.getTitlebarAreaRect()` reports that laid-out
-// band in CSS px — the same space as the band height main wants to cover — and
-// its relation to the passed value is linear, so main converges in one step
-// (see fitOverlayHeight there). Nothing here has to know the zoom factor.
+// The overlay height itself is passed as plain CSS px — Chromium lays the
+// cluster out against the zoomed page, so a value that was ALSO multiplied by
+// the zoom factor drew a 34px band a ~66px cluster at 140%, and the caption
+// hover painted over the transcript. This measurement is not a faithful size of
+// that cluster (it can agree with the band while the cluster is 40% taller), so
+// it is never used to "fit" the height on its own.
 
 interface WindowControlsOverlayLike {
   visible: boolean

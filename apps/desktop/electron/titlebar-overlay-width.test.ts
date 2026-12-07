@@ -3,12 +3,10 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import {
-  fitOverlayHeight,
   MACOS_TAHOE_DARWIN_MAJOR,
   macTitleBarOverlayHeight,
   nativeOverlayWidth,
   OVERLAY_FALLBACK_WIDTH,
-  scaledOverlayHeight,
   titleBarOverlayOptions
 } from './titlebar-overlay-width'
 
@@ -88,94 +86,29 @@ test('macTitleBarOverlayHeight tolerates missing args (unknown platform → 0)',
   assert.equal(macTitleBarOverlayHeight(), 0)
 })
 
-// -- zoom-scaled overlay height (#81086) -------------------------------------
+// -- the overlay height is CSS px, so it tracks zoom by itself ---------------
 
-test('scaledOverlayHeight tracks the zoom factor in whole pixels', () => {
-  assert.equal(scaledOverlayHeight(34, 1), 34)
-  assert.equal(scaledOverlayHeight(34, 1.2), 41)
-  assert.equal(scaledOverlayHeight(34, 0.9), 31)
-})
-
-test('scaledOverlayHeight clamps garbage input instead of breaking the overlay', () => {
-  assert.equal(scaledOverlayHeight(34, NaN), 34)
-  assert.equal(scaledOverlayHeight(34, 0), 34)
-  assert.equal(scaledOverlayHeight(34, -2), 34)
-  assert.equal(scaledOverlayHeight(NaN, 1.5), NaN)
-})
-
-test('scaledOverlayHeight never returns a zero-height overlay', () => {
-  // Extreme zoom-out: the overlay API is integer-based and 0 would collapse it.
-  assert.equal(scaledOverlayHeight(34, 0.01), 1)
-})
-
-test('titleBarOverlayOptions scales the Windows/Linux overlay height with zoom', () => {
+test('the Windows/Linux overlay height is passed through unscaled', () => {
   const base = { titlebarHeight: 34, color: 'transparent', foreground: '#ffffff', dark: false }
 
-  assert.deepEqual(titleBarOverlayOptions({ platform: 'windows', ...base, zoomFactor: 1 }), {
-    color: 'transparent',
-    height: 34,
-    symbolColor: '#ffffff'
-  })
-  assert.deepEqual(titleBarOverlayOptions({ platform: 'windows', ...base, zoomFactor: 1.2 }), {
-    color: 'transparent',
-    height: 41,
-    symbolColor: '#ffffff'
-  })
-})
-
-test('titleBarOverlayOptions keeps WSLg and macOS untouched by zoom', () => {
-  // WSLg: renderer paints its own scaled controls. macOS: traffic lights,
-  // positioned separately; a zoomed height would shove them out of place.
-  assert.equal(
-    titleBarOverlayOptions({ platform: 'wslg', titlebarHeight: 34, color: 'transparent', zoomFactor: 1.5 }),
-    false
-  )
-  assert.deepEqual(
-    titleBarOverlayOptions({
-      platform: 'mac',
-      darwinMajor: MACOS_TAHOE_DARWIN_MAJOR,
-      titlebarHeight: 34,
-      zoomFactor: 1.5
-    }),
-    { height: 0 }
-  )
-})
-
-test('default zoom leaves the overlay byte-identical to today', () => {
-  // zoomFactor defaults to 1: no caller change, no height change.
-  const base = { titlebarHeight: 34, color: 'transparent', foreground: '#ffffff', dark: false }
+  // Chromium lays the cluster out against the zoomed page already; scaling the
+  // value here as well drew a 34px band a ~66px cluster at 140% zoom, and the
+  // caption hover painted over the transcript.
   assert.deepEqual(titleBarOverlayOptions({ platform: 'windows', ...base }), {
     color: 'transparent',
     height: 34,
     symbolColor: '#ffffff'
   })
+  assert.deepEqual(titleBarOverlayOptions({ platform: 'linux', ...base }), {
+    color: 'transparent',
+    height: 34,
+    symbolColor: '#ffffff'
+  })
 })
 
-// -- measurement-fitted overlay height (caption cluster taller than the band) --
+test('the portal band height is passed through unscaled too', () => {
+  const options = titleBarOverlayOptions({ platform: 'windows', titlebarHeight: 60 })
 
-test('fitOverlayHeight does nothing when the laid-out band already matches', () => {
-  assert.equal(fitOverlayHeight({ applied: 34, measured: 34, wanted: 34 }), null)
-  // Sub-pixel disagreement is noise, not a reason to rewrite the overlay.
-  assert.equal(fitOverlayHeight({ applied: 48, measured: 34.4, wanted: 34 }), null)
-})
-
-test('fitOverlayHeight scales the applied height by the measurement ratio', () => {
-  // The shipped Windows client at ~140% zoom: a height of 48 drew a ~66px
-  // cluster inside the 34px band, so the close hover ran over the transcript.
-  assert.equal(fitOverlayHeight({ applied: 48, measured: 66, wanted: 34 }), 25)
-  // …and the reverse, for a cluster that came out too SHORT.
-  assert.equal(fitOverlayHeight({ applied: 34, measured: 24, wanted: 34 }), 48)
-})
-
-test('fitOverlayHeight refuses garbage instead of collapsing the overlay', () => {
-  assert.equal(fitOverlayHeight({ applied: 0, measured: 34, wanted: 34 }), null)
-  assert.equal(fitOverlayHeight({ applied: 34, measured: NaN, wanted: 34 }), null)
-  assert.equal(fitOverlayHeight({ applied: 34, measured: 66, wanted: 0 }), null)
-})
-
-test('fitOverlayHeight never re-applies the same integer', () => {
-  // A correction that rounds back onto the value already in place would only
-  // flap the overlay: report it as "nothing to do".
-  assert.equal(fitOverlayHeight({ applied: 34, measured: 34.9, wanted: 34 }), null)
-  assert.equal(fitOverlayHeight({ applied: 34, measured: 35.2, wanted: 34 }), 33)
+  assert.ok(options && typeof options === 'object')
+  assert.equal(options.height, 60)
 })

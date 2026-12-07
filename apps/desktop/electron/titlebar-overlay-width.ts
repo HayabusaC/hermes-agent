@@ -13,8 +13,6 @@ interface TitleBarOverlayOptionsInput {
   color?: string
   foreground?: string | null
   dark?: boolean
-  /** Current webContents zoom factor (1 = 100%); scales the overlay height. */
-  zoomFactor?: number
 }
 
 /**
@@ -51,8 +49,7 @@ export function titleBarOverlayOptions({
   titlebarHeight = 0,
   color,
   foreground,
-  dark = false,
-  zoomFactor = 1
+  dark = false
 }: TitleBarOverlayOptionsInput = {}) {
   // Electron's Linux overlay keeps a narrow, unscaled three-button cluster
   // under WSLg. The renderer owns larger Windows-shaped controls there while
@@ -65,9 +62,12 @@ export function titleBarOverlayOptions({
     return { height: macTitleBarOverlayHeight({ darwinMajor, titlebarHeight }) }
   }
 
+  // The height is CSS px: Chromium lays the cluster out against the zoomed page
+  // itself, so scaling it here too would double the zoom (a 34px band at 140%
+  // asked for 48 and drew ~66, and the caption hover spilled onto the transcript).
   return {
     color,
-    height: scaledOverlayHeight(titlebarHeight, zoomFactor),
+    height: titlebarHeight,
     symbolColor: foreground || (dark ? '#f7f7f7' : '#242424')
   }
 }
@@ -87,76 +87,6 @@ export function applyTitleBarOverlay(
     // Overlay not supported on this platform/build — leave the frameless
     // titlebar as-is.
   }
-}
-
-/**
- * Scale the native window-controls overlay height with the webContents zoom
- * factor. Chromium scales the page (including the renderer's titlebar) but
- * not the native WCO buttons, so at any zoom other than 100% the fixed-height
- * overlay mismatches the titlebar it sits inside (#81086). Rounds to whole
- * pixels (the overlay API is integer-based) and never returns less than 1.
- */
-export function scaledOverlayHeight(titlebarHeight: number, zoomFactor: number): number {
-  if (!Number.isFinite(titlebarHeight) || titlebarHeight <= 0) {
-    return titlebarHeight
-  }
-
-  const factor = Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1
-
-  return Math.max(1, Math.round(titlebarHeight * factor))
-}
-
-/**
- * Height (px) at or under which the native overlay and the band it must cover
- * agree. The overlay API is integer-based, so a sub-pixel disagreement cannot be
- * expressed anyway — chasing it would only flap the height on every measurement.
- */
-export const OVERLAY_FIT_TOLERANCE = 1
-
-/**
- * Correct the native overlay height from a MEASUREMENT, never from a unit
- * assumption.
- *
- * `titleBarOverlay.height` is documented in pixels, but the cluster a window
- * actually gets is laid out by Chromium against the zoomed page, so the value
- * does not land at face value once the page is zoomed: on the shipped Windows
- * client, `round(34 * 1.4) = 48` drew a ~66px cluster inside the renderer's
- * 34px band (34 * 1.4 CSS px). The caption buttons then ran taller than the
- * titlebar, and the close button's system hover rect painted over the
- * transcript.
- *
- * The relation between what we pass and what the page shows is linear, so the
- * correction needs no knowledge of that factor at all: scale the APPLIED value
- * by the ratio between the band we want (CSS px) and the band Chromium reports
- * through `navigator.windowControlsOverlay.getTitlebarAreaRect().height` (also
- * CSS px). One round trip converges, and the rule holds whatever Electron does
- * with the unit under it.
- *
- * Returns null when the two already agree (or the input is unusable), so the
- * caller can skip a pointless `setTitleBarOverlay`.
- */
-export function fitOverlayHeight({
-  applied,
-  measured,
-  wanted
-}: {
-  applied: number
-  measured: number
-  wanted: number
-}): number | null {
-  if (![applied, measured, wanted].every(value => Number.isFinite(value) && value > 0)) {
-    return null
-  }
-
-  if (Math.abs(measured - wanted) <= OVERLAY_FIT_TOLERANCE) {
-    return null
-  }
-
-  const next = Math.round(applied * (wanted / measured))
-
-  // A sub-pixel correction cannot be expressed (the API is integer-based) and
-  // re-applying the same integer would only fight the measurement loop.
-  return next > 0 && next !== Math.round(applied) ? next : null
 }
 
 // macOS Tahoe ships as Darwin 25 (Sequoia is 24); the Darwin number is truthful,

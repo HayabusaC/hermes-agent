@@ -1421,7 +1421,6 @@ const windowChrome = createWindowChromeBands<BrowserWindow>({
   isMac: IS_MAC,
   portal: adoptShellPreference(tryReadUiPreferences(uiPreferencesPath(uiPreferencesRoot(HERMES_HOME)))?.values),
   relayout: win => {
-    titleBarOverlay.drop(win)
     applyTitleBarOverlay(win, titleBarOverlay.options(win))
     sendWindowStateChanged(undefined, win)
   }
@@ -1650,14 +1649,14 @@ function getWindowBackgroundColor() {
 // Transparent WCO — renderer chrome shows through; rgba(1,0,0,0) is the escape hatch.
 const TITLEBAR_OVERLAY_COLOR = 'rgba(1, 0, 0, 0)'
 
-// WSLg returns false (the RDP host paints no frame), so the renderer paints its
-// own min/max/close there. See titleBarOverlayOptions / wslg-window-controls.tsx.
+// WSLg paints its own min/max/close; see titleBarOverlayOptions.
 const titleBarOverlay = createTitleBarOverlay({
   platform: () => (IS_MAC ? 'mac' : IS_WINDOWS ? 'windows' : IS_WSL ? 'wslg' : 'linux'),
   darwinMajor: DARWIN_MAJOR,
   kindOf: win => windowChrome.kindOf(win),
   titlebarHeight: kind => windowChrome.titlebarHeightFor(kind),
   color: TITLEBAR_OVERLAY_COLOR,
+  log: message => rememberLog(message),
   foreground: () =>
     rendererTitleBarTheme && isHexColor(rendererTitleBarTheme.foreground) ? rendererTitleBarTheme.foreground : null,
   dark: () => nativeTheme.shouldUseDarkColors
@@ -6610,8 +6609,6 @@ function restorePersistedZoomLevel(window) {
 }
 
 function syncZoomChrome(window) {
-  // The fitted height was solved for the previous zoom; the next measurement refits.
-  titleBarOverlay.drop(window)
   applyTitleBarOverlay(window, titleBarOverlay.options(window))
   sendWindowStateChanged(undefined, window)
 }
@@ -13654,7 +13651,6 @@ ipcMain.handle('hermes:window:openInstance', async (event, options) => {
   return { ok: true }
 })
 registerWindowControlIpc(ipcMain, sender => BrowserWindow.fromWebContents(sender))
-// The renderer reports the band Chromium laid out; that measurement, not the height we passed, decides it.
 registerTitleBarOverlayFit(ipcMain, sender => BrowserWindow.fromWebContents(sender), titleBarOverlay)
 ipcMain.handle('hermes:window:openBrowser', async (_event, tabId) => {
   if (typeof tabId !== 'string' || !tabId.trim()) {

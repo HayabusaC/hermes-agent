@@ -1,78 +1,83 @@
 import { useEffect } from 'react'
 
-// Report the titlebar area Chromium laid out for the native min/max/close
-// cluster. Main logs it (the only outside view of the native cluster we get)
-// and shrinks the overlay only if it measures clearly taller than the band.
+// Report how far the app's own top chrome reaches down, so the native
+// window-controls overlay can be sized to end exactly where it does.
 //
-// The overlay height itself is passed as plain CSS px — Chromium lays the
-// cluster out against the zoomed page, so a value that was ALSO multiplied by
-// the zoom factor drew a 34px band a ~66px cluster at 140%, and the caption
-// hover painted over the transcript. This measurement is not a faithful size of
-// that cluster (it can agree with the band while the cluster is 40% taller), so
-// it is never used to "fit" the height on its own.
+// The height handed to `titleBarOverlay` is a design constant per shell (34 for
+// the classic titlebar, 60 for the redesign's header), but what actually gets
+// painted is the rendered bar: on the failing client the overlay covered 60 CSS
+// px while the chat bar ended at ~48, so the caption cell — and its hover — hung
+// over the first line of the transcript. The transcript viewport's top edge IS
+// that boundary, in CSS px, and the overlay height takes CSS px.
+//
+// `navigator.windowControlsOverlay.getTitlebarAreaRect()` is deliberately not
+// used: it reports the overlay's own height, so it can never reveal that the
+// overlay is taller than the bar (the client log showed it agreeing at 60 while
+// the bar was shorter).
 
-interface WindowControlsOverlayLike {
-  visible: boolean
-  getTitlebarAreaRect: () => DOMRect
-  addEventListener: (type: 'geometrychange', cb: () => void) => void
-  removeEventListener: (type: 'geometrychange', cb: () => void) => void
-}
+const VIEWPORT_SELECTOR = '[data-slot="aui_thread-viewport"]'
 
-const overlay = () =>
-  (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlayLike }).windowControlsOverlay ?? null
+/** Chrome height (CSS px) — the transcript viewport's top edge, or null pre-layout. */
+export function measureChromeHeight(doc: Document = document): number | null {
+  const viewport = doc.querySelector(VIEWPORT_SELECTOR)
+  const top = viewport?.getBoundingClientRect().top ?? 0
 
-/** Titlebar-area height (CSS px) the overlay reports, or null before layout. */
-export function measureTitlebarAreaHeight(wco: WindowControlsOverlayLike | null = overlay()): number | null {
-  const rect = wco?.visible ? wco.getTitlebarAreaRect() : null
-  const height = rect?.height ?? 0
+  if (top < 20) {
+    return null
+  }
 
-  return height > 0 ? Math.round(height * 100) / 100 : null
+  return Math.round(top)
 }
 
 /**
- * Keep main's overlay height in step with what Chromium laid out: report on
- * mount, on overlay geometry changes (maximize/restore, DPI, an applied
- * correction) and on window resize. Only a CHANGED measurement is sent, so the
- * correction round trip settles instead of looping.
+ * Keep the native overlay the height of the app's top chrome: report on mount
+ * (and once the first layout settles), on window resize, and whenever the
+ * chrome's own box changes. Only a changed value is sent, so the correction
+ * settles instead of looping.
  */
 export function useWindowControlsOverlayFit(): void {
   useEffect(() => {
-    const wco = overlay()
     const report = window.hermesDesktop?.windowControls?.reportOverlayHeight
 
-    if (!wco || !report) {
+    if (!report) {
       return
     }
 
-    let reported: number | null = null
+    let sent: number | null = null
     let timer: number | null = null
 
     const flush = () => {
       timer = null
-      const height = measureTitlebarAreaHeight(wco)
+      const height = measureChromeHeight()
 
-      if (height === null || height === reported) {
+      if (height === null || height === sent) {
         return
       }
 
-      reported = height
+      sent = height
       report(height)
     }
 
-    // Coalesce the burst of geometry events a single layout change fires.
     const schedule = () => {
       if (timer === null) {
-        timer = window.setTimeout(flush, 50)
+        timer = window.setTimeout(flush, 60)
       }
     }
 
-    wco.addEventListener('geometrychange', schedule)
+    const viewport = document.querySelector(VIEWPORT_SELECTOR)
+    const observer = typeof ResizeObserver !== 'undefined' && viewport ? new ResizeObserver(schedule) : null
+
+    observer?.observe(viewport as Element)
     window.addEventListener('resize', schedule)
+
     schedule()
+    // The chrome can move once fonts/metrics settle or a session opens.
+    const late = window.setTimeout(schedule, 800)
 
     return () => {
-      wco.removeEventListener('geometrychange', schedule)
+      observer?.disconnect()
       window.removeEventListener('resize', schedule)
+      window.clearTimeout(late)
 
       if (timer !== null) {
         window.clearTimeout(timer)

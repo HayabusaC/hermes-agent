@@ -55,7 +55,7 @@ NO_DISABLE_TIER_PREFIXES: tuple[str, ...] = ("gpt-6.1-sol",)
 #: Codex persistent reasoning: a client-side MODE, not a rung. The transport omits ``reasoning`` and
 #: hands the catalog's budget + instructions to the model instead (agent.codex_persistent), so this
 #: value must survive clamping untouched and be offered only where the catalog advertises it.
-PERSISTENT_LEVEL = "persistent"
+PERSISTENT_LEVEL = __import__("hermes_constants").PERSISTENT_REASONING_MODE
 DAYBREAK_MODEL_IDS: frozenset[str] = frozenset(
     {"gpt-daybreak-blue-latest", "gpt-daybreak-blue-latest-900k"}
 )

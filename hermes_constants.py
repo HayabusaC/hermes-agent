@@ -1407,6 +1407,12 @@ def export_scratch_tmp_env() -> bool:
 
 VALID_REASONING_EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
+#: Codex persistent reasoning: a client-side MODE, not a rung of the ladder. It is accepted wherever a
+#: reasoning level is parsed (config, ``--reasoning``), but deliberately kept OUT of
+#: ``VALID_REASONING_EFFORTS`` so it never shows up in a picker or a clamp for routes that cannot
+#: honour it — the route's own declared set decides that (``agent.reasoning_effort``).
+PERSISTENT_REASONING_MODE = "persistent"
+
 
 def parse_reasoning_effort(effort) -> dict | None:
     """Parse a reasoning effort level into a config dict.
@@ -1430,7 +1436,7 @@ def parse_reasoning_effort(effort) -> dict | None:
     effort = str(effort).strip().lower()  # False -> "false" -> disabled; "" matches neither set
     if effort in {"none", "false", "disabled"}:
         return {"enabled": False}
-    if effort in VALID_REASONING_EFFORTS:
+    if effort in VALID_REASONING_EFFORTS or effort == PERSISTENT_REASONING_MODE:
         return {"enabled": True, "effort": effort}
     return None
 

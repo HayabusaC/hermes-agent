@@ -309,14 +309,24 @@ def _persistent_active(model: str, params: dict[str, Any]) -> bool:
     return codex_persistent.supports_persistent(model)
 
 
-def _persistent_block(model: str, params: dict[str, Any]) -> Optional[str]:
-    """The catalog-rendered persistent instructions, or None when the mode is off."""
+def _persistent_block(model: str, params: dict[str, Any], messages: Any = None) -> Optional[str]:
+    """The catalog-rendered persistent instructions, or None when the mode is off.
+
+    ``messages`` is the payload being built: its user-message count is the turn index, which is how
+    a NEW user turn gets a fresh 24h window (codex-rs refreshes on turn boundaries as well as on the
+    catalog's refresh interval).
+    """
     if not _persistent_active(model, params):
         return None
     from agent import codex_persistent
 
     scope = str(params.get("cache_scope_id") or params.get("session_id") or "default")
-    return codex_persistent.instructions_for(model, scope, requested_effort=PERSISTENT_LEVEL)
+    turn_index = None
+    if isinstance(messages, list):
+        turn_index = sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "user")
+    return codex_persistent.instructions_for(
+        model, scope, requested_effort=PERSISTENT_LEVEL, turn_index=turn_index
+    )
 
 
 def _resolve_reasoning(model: str, params: dict[str, Any]) -> tuple[Any, bool]:
@@ -809,7 +819,7 @@ class ResponsesApiTransport(ProviderTransport):
 
         # Codex persistent mode: the catalog's instruction blocks ride on the system prompt and the
         # deadline is bookkept client-side — nothing about the mode is visible on the wire.
-        persistent_block = _persistent_block(model, params)
+        persistent_block = _persistent_block(model, params, payload_messages)
         if persistent_block:
             instructions = f"{instructions.rstrip()}\n\n{persistent_block}"
             params["persistent_mode"] = True

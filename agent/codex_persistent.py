@@ -36,12 +36,17 @@ PERSISTENT_LEVEL = "persistent"
 
 #: What the catalog's ``clock.curr_time`` mention becomes on this wire.
 CLOCK_HINT = "the `terminal` tool (`date -u +%Y-%m-%dT%H:%M:%SZ`)"
+#: How this harness waits between checks (codex-rs sleeps inside its own turn; Hermes' equivalent is
+#: the shell it already has, foreground-capped at 600s per call).
+WAIT_HINT = "the `terminal` tool (`sleep <seconds>`, at most 600 per call)"
+#: Interim updates need no extra tool here: assistant text streams to the user as it is produced.
+ASYNC_HINT = "(your own text: it streams to the user as you write it — no separate tool)"
 
 _DEFAULT_BUDGET_SECONDS = 86_400
 _DEFAULT_DEADLINE_TEMPLATE = "The task deadline is {{ deadline }}."
 
-#: ``scope -> (turn_start_epoch, last_renew_epoch)`` — deadline bookkeeping, per session scope.
-_DEADLINES: dict[str, tuple[float, float]] = {}
+#: ``scope -> (turn_index, turn_start_epoch, last_renew_epoch)`` — deadline bookkeeping per scope.
+_DEADLINES: dict[str, tuple[int, float, float]] = {}
 
 #: ``bare slug -> advertises the persistent level`` (the catalog is a file read; don't repeat it).
 _SUPPORT_CACHE: dict[str, bool] = {}
@@ -135,19 +140,30 @@ def _budget(entry: dict) -> dict:
     return ((entry.get("model_messages") or {}).get("persistent_turn_budget") or {})
 
 
-def deadline_for(scope: str, entry: dict, *, now: Optional[float] = None) -> str:
-    """The ISO deadline for this scope, renewing it when the catalog's interval has elapsed."""
+def deadline_for(scope: str, entry: dict, *, now: Optional[float] = None, turn_index: Optional[int] = None) -> str:
+    """The ISO deadline for this scope.
+
+    codex-rs renews on two triggers (``persistent_deadline_refreshes_only_on_new_turns`` /
+    ``..._during_an_unattended_turn``): a NEW user turn starts a fresh window, and a request at
+    least ``refresh_interval_seconds`` after the start or the last renewal renews it in place.
+    ``turn_index`` (how many user messages the payload carries) is what identifies a new turn;
+    without it only the interval applies.
+    """
     now = time.time() if now is None else now
     budget = _budget(entry)
     budget_seconds = int(budget.get("budget_seconds") or _DEFAULT_BUDGET_SECONDS)
     refresh = budget.get("refresh_interval_seconds")
     refresh = int(refresh) if isinstance(refresh, (int, float)) and refresh > 0 else 0
 
-    started, renewed = _DEADLINES.get(scope, (now, now))
-    if refresh and now - renewed >= refresh:
-        renewed = now
-        started = now
-    _DEADLINES[scope] = (started, renewed)
+    previous = _DEADLINES.get(scope)
+    index = turn_index if turn_index is not None else (previous[0] if previous else 0)
+    if previous is None or previous[0] != index:
+        started, renewed = now, now          # a new turn: fresh 24h
+    else:
+        _, started, renewed = previous
+        if refresh and now - renewed >= refresh:
+            started = renewed = now          # unattended turn: renew in place
+    _DEADLINES[scope] = (index, started, renewed)
     return datetime.fromtimestamp(started + budget_seconds, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -156,7 +172,7 @@ def reset_turn(scope: str) -> None:
     _DEADLINES.pop(scope, None)
 
 
-def render(entry: dict, deadline: str, *, async_tool: str = "send_message") -> str:
+def render(entry: dict, deadline: str, *, async_tool: str = ASYNC_HINT) -> str:
     """The two developer blocks codex-rs appends, rendered for this wire."""
     messages = entry.get("model_messages") or {}
     mode = str(messages.get("persistent_instructions") or "").strip()
@@ -167,7 +183,11 @@ def render(entry: dict, deadline: str, *, async_tool: str = "send_message") -> s
             .replace("clock.curr_time", CLOCK_HINT)
         )
     budget = _budget(entry)
-    body = str(budget.get("instructions") or "").strip().replace("clock.curr_time", CLOCK_HINT)
+    body = (
+        str(budget.get("instructions") or "").strip()
+        .replace("clock.curr_time", CLOCK_HINT)
+        .replace("{{ wait_channel }}", WAIT_HINT)
+    )
     template = str(budget.get("deadline_template") or _DEFAULT_DEADLINE_TEMPLATE)
     deadline_line = template.replace("{{ deadline }}", deadline)
 
@@ -178,11 +198,19 @@ def render(entry: dict, deadline: str, *, async_tool: str = "send_message") -> s
         blocks.append(f"<developer_instructions>{body}</developer_instructions>\n\n{deadline_line}")
     elif deadline_line:
         blocks.append(deadline_line)
+    # Harness adaptation (our wording, not the vendor's): codex-rs has dedicated sleep/async-message
+    # tools; here the shell is the wait channel and assistant text already streams.
+    blocks.append(f"To wait between checks, use {WAIT_HINT}. Interim updates need no tool: {ASYNC_HINT}.")
     return "\n\n".join(blocks)
 
 
 def instructions_for(
-    model: Optional[str], scope: str, *, requested_effort: Optional[str], async_tool: str = "send_message"
+    model: Optional[str],
+    scope: str,
+    *,
+    requested_effort: Optional[str],
+    async_tool: str = ASYNC_HINT,
+    turn_index: Optional[int] = None,
 ) -> Optional[str]:
     """The persistent block to append to ``instructions``, or ``None`` when the mode is off.
 
@@ -194,4 +222,4 @@ def instructions_for(
     if not entry or not supports_persistent(model):
         logger.warning("persistent: %s does not advertise the level; sending the request unchanged", model)
         return None
-    return render(entry, deadline_for(scope, entry), async_tool=async_tool)
+    return render(entry, deadline_for(scope, entry, turn_index=turn_index), async_tool=async_tool)

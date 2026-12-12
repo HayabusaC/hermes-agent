@@ -53,6 +53,12 @@ class TestRendering:
         assert "clock.curr_time" not in text
         assert cp.CLOCK_HINT in text
 
+    def test_harness_capabilities_are_named(self):
+        # codex-rs has sleep/async-message tools; here the shell waits and text already streams.
+        text = cp.render(ENTRY, "2026-12-13T00:00:00Z")
+        assert cp.WAIT_HINT in text and "sleep" in cp.WAIT_HINT
+        assert "Interim updates need no tool" in text
+
     def test_instructions_for_is_none_unless_the_mode_is_requested(self):
         assert cp.instructions_for("gpt-6.3-astra", "s", requested_effort="max") is None
         assert cp.instructions_for("gpt-6.3-astra", "s", requested_effort=PERSISTENT_LEVEL)
@@ -68,6 +74,12 @@ class TestDeadline:
         assert cp.deadline_for("s", ENTRY, now=1_000_000.0 + 43_199) == first
         renewed = cp.deadline_for("s", ENTRY, now=1_000_000.0 + 43_200)
         assert renewed != first  # the catalog's refresh_interval_seconds moved the window
+
+    def test_a_new_user_turn_restarts_the_window(self):
+        first = cp.deadline_for("s", ENTRY, now=1_000_000.0, turn_index=1)
+        later = cp.deadline_for("s", ENTRY, now=1_000_060.0, turn_index=1)
+        assert later == first  # same turn, only 60s in
+        assert cp.deadline_for("s", ENTRY, now=1_000_120.0, turn_index=2) != first
 
     def test_scopes_do_not_share_a_budget(self):
         a = cp.deadline_for("a", ENTRY, now=1_000_000.0)

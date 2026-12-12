@@ -12,6 +12,7 @@ from typing import Any, Callable, Optional
 
 from agent.reasoning_effort import (
     CODEX_ASTRA_EFFORTS, CODEX_LEGACY_EFFORTS,
+    PERSISTENT_LEVEL,
     XAI_GROK46_EFFORTS, XAI_LEGACY_EFFORTS, clamp_effort, is_astra_model, is_gpt62_model,
     # Same declared vocabulary + shared clamp as the main Codex transport (agent.reasoning_effort):
     # per-model — "max" availability varies; "minimal"/"ultra" clamp to a listed level.
@@ -292,6 +293,32 @@ _UNPROJECTABLE_DISABLE_WARNED: set[str] = set()
 _PROMPT_CACHE_OPTIONS_DROP_WARNED = False
 
 
+def _persistent_requested(params: dict[str, Any]) -> bool:
+    """Whether this request asked for Codex persistent mode (a client-side mode, not a ladder rung)."""
+    config = params.get("reasoning_config")
+    effort = config.get("effort") if isinstance(config, dict) else None
+    return str(effort or "").strip().lower() == PERSISTENT_LEVEL
+
+
+def _persistent_active(model: str, params: dict[str, Any]) -> bool:
+    """Persistent mode applies only on the ChatGPT-auth Codex route, for a model whose catalog lists it."""
+    if not _persistent_requested(params) or params.get("is_codex_backend") is not True:
+        return False
+    from agent import codex_persistent
+
+    return codex_persistent.supports_persistent(model)
+
+
+def _persistent_block(model: str, params: dict[str, Any]) -> Optional[str]:
+    """The catalog-rendered persistent instructions, or None when the mode is off."""
+    if not _persistent_active(model, params):
+        return None
+    from agent import codex_persistent
+
+    scope = str(params.get("cache_scope_id") or params.get("session_id") or "default")
+    return codex_persistent.instructions_for(model, scope, requested_effort=PERSISTENT_LEVEL)
+
+
 def _resolve_reasoning(model: str, params: dict[str, Any]) -> tuple[Any, bool]:
     """``(effort, enabled)`` for the request, effort clamped (never escalated) to the endpoint's vocabulary.
 
@@ -308,6 +335,11 @@ def _resolve_reasoning(model: str, params: dict[str, Any]) -> tuple[Any, bool]:
             reasoning_enabled = False
         elif reasoning_config.get("effort"):
             reasoning_effort = reasoning_config["effort"]
+
+    # Persistent mode owns the turn's time budget client-side (codex-rs contract): the level never
+    # goes out as an effort, so the request carries no ``reasoning`` field at all.
+    if _persistent_active(model, params):
+        return None, False
 
     # Wire vocabularies are declared in agent.reasoning_effort; the shared clamp policy (nearest weaker
     # supported level, never escalate, never invert the ladder) replaces the per-backend hand maps that
@@ -774,6 +806,13 @@ class ResponsesApiTransport(ProviderTransport):
             instructions = str(messages[0].get("content") or "").strip()
             payload_messages = messages[1:]
         instructions = instructions or DEFAULT_AGENT_IDENTITY
+
+        # Codex persistent mode: the catalog's instruction blocks ride on the system prompt and the
+        # deadline is bookkept client-side — nothing about the mode is visible on the wire.
+        persistent_block = _persistent_block(model, params)
+        if persistent_block:
+            instructions = f"{instructions.rstrip()}\n\n{persistent_block}"
+            params["persistent_mode"] = True
 
         from agent.codex_responses_adapter import apply_developer_instructions_if_needed, responses_endpoint_quirks
 

@@ -52,6 +52,10 @@ GPT6_TIER_PREFIXES: tuple[str, ...] = ("gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra
 #: GPT-6.1 Sol takes Astra's ``low..max`` ladder (``none`` 400s, live 2026-09-29) without Astra's
 #: account gating, so it stays in the static catalogs.
 NO_DISABLE_TIER_PREFIXES: tuple[str, ...] = ("gpt-6.1-sol",)
+#: Codex persistent reasoning: a client-side MODE, not a rung. The transport omits ``reasoning`` and
+#: hands the catalog's budget + instructions to the model instead (agent.codex_persistent), so this
+#: value must survive clamping untouched and be offered only where the catalog advertises it.
+PERSISTENT_LEVEL = "persistent"
 DAYBREAK_MODEL_IDS: frozenset[str] = frozenset(
     {"gpt-daybreak-blue-latest", "gpt-daybreak-blue-latest-900k"}
 )
@@ -198,6 +202,10 @@ def clamp_effort(
     """
     requested = str(effort or "").strip().lower()
     if not requested or not supported:
+        return effort
+    if requested == PERSISTENT_LEVEL:
+        # A client-side MODE (Codex persistent reasoning), not a rung of the ladder: the transport
+        # omits ``reasoning`` entirely, so nothing here may remap it onto a weaker effort.
         return effort
     supported_norm = [lvl for lvl in (str(s).strip().lower() for s in supported) if lvl in EFFORT_LADDER]
     if not supported_norm or requested in supported_norm:
@@ -358,7 +366,16 @@ def route_supported_efforts(
     there."""
     if (provider or "").strip().lower() == "openai-codex":
         supported = codex_supported_efforts(model)
-        return (*supported, "ultra") if api_mode == "codex_app_server" and "max" in supported else supported
+        levels = (*supported, "ultra") if api_mode == "codex_app_server" and "max" in supported else supported
+        # Persistent is offered only where the account's catalog lists it (never assumed).
+        try:
+            from agent import codex_persistent
+
+            if codex_persistent.supports_persistent(model):
+                return (*levels, PERSISTENT_LEVEL)
+        except Exception:
+            pass
+        return levels
     return explicit_route_efforts(provider, model, base_url) or OPENAI_COMPAT_WIRE_EFFORTS
 
 

@@ -1,0 +1,90 @@
+"""Codex persistent mode: the client half of the contract (agent.codex_persistent)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from agent import codex_persistent as cp
+from agent.reasoning_effort import PERSISTENT_LEVEL, clamp_effort, route_supported_efforts
+
+ENTRY = {
+    "slug": "gpt-6.3-astra",
+    "supported_reasoning_levels": [
+        {"effort": "low"},
+        {"effort": "max"},
+        {"effort": PERSISTENT_LEVEL, "description": "Keep working on long-running tasks"},
+    ],
+    "model_messages": {
+        "persistent_instructions": "Be thorough. Ask {{ approval_request_channel }} {{ async_message_tool }}.",
+        "persistent_turn_budget": {
+            "instructions": "Use the budget. You can use clock.curr_time to check the time.",
+            "deadline_template": "The task deadline is {{ deadline }}.",
+            "budget_seconds": 86_400,
+            "refresh_interval_seconds": 43_200,
+        },
+    },
+}
+
+
+@pytest.fixture(autouse=True)
+def cached_catalog(tmp_path, monkeypatch):
+    cache = tmp_path / "catalog.json"
+    cache.write_text(json.dumps({"gpt-6.3-astra": ENTRY}), encoding="utf-8")
+    monkeypatch.setattr(cp, "_cache_path", lambda: cache)
+    monkeypatch.setattr(cp, "_SUPPORT_CACHE", {})
+    monkeypatch.setattr(cp, "_DEADLINES", {})
+    monkeypatch.setattr(cp, "_save_cache", lambda data: None)
+    return cache
+
+
+class TestRendering:
+    def test_both_blocks_and_template_replacement(self):
+        text = cp.render(ENTRY, "2026-12-13T00:00:00Z", async_tool="send_message")
+        assert text.startswith("<persistent_mode>")
+        assert "Be thorough." in text
+        assert "{{" not in text  # every placeholder resolved
+        assert "<developer_instructions>Use the budget." in text
+        assert "The task deadline is 2026-12-13T00:00:00Z." in text
+
+    def test_clock_mention_becomes_the_shell_hint(self):
+        text = cp.render(ENTRY, "2026-12-13T00:00:00Z")
+        assert "clock.curr_time" not in text
+        assert cp.CLOCK_HINT in text
+
+    def test_instructions_for_is_none_unless_the_mode_is_requested(self):
+        assert cp.instructions_for("gpt-6.3-astra", "s", requested_effort="max") is None
+        assert cp.instructions_for("gpt-6.3-astra", "s", requested_effort=PERSISTENT_LEVEL)
+
+
+class TestDeadline:
+    def test_budget_starts_at_the_first_request(self):
+        deadline = cp.deadline_for("s", ENTRY, now=1_000_000.0)
+        assert deadline == "1970-01-13T13:46:40Z"  # 1_000_000 s + 86_400 s
+
+    def test_deadline_is_stable_until_the_refresh_interval_elapses(self):
+        first = cp.deadline_for("s", ENTRY, now=1_000_000.0)
+        assert cp.deadline_for("s", ENTRY, now=1_000_000.0 + 43_199) == first
+        renewed = cp.deadline_for("s", ENTRY, now=1_000_000.0 + 43_200)
+        assert renewed != first  # the catalog's refresh_interval_seconds moved the window
+
+    def test_scopes_do_not_share_a_budget(self):
+        a = cp.deadline_for("a", ENTRY, now=1_000_000.0)
+        b = cp.deadline_for("b", ENTRY, now=1_000_100.0)
+        assert a != b
+
+
+class TestVocabulary:
+    def test_level_is_offered_only_where_the_catalog_lists_it(self, monkeypatch):
+        monkeypatch.setattr(cp, "supports_persistent", lambda model: True)
+        assert PERSISTENT_LEVEL in route_supported_efforts("openai-codex", "gpt-6.3-astra")
+        monkeypatch.setattr(cp, "supports_persistent", lambda model: False)
+        assert PERSISTENT_LEVEL not in route_supported_efforts("openai-codex", "gpt-6.3-astra")
+
+    def test_clamp_never_remaps_the_mode(self):
+        # The transport omits `reasoning` for this value; clamping it onto a rung would silently
+        # turn the mode into an effort the wire then rejects.
+        supported = route_supported_efforts("openai-codex", "gpt-6.3-astra")
+        assert clamp_effort(PERSISTENT_LEVEL, supported) == PERSISTENT_LEVEL
+        assert clamp_effort("max", supported) == "max"

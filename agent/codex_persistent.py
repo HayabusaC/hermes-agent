@@ -38,11 +38,12 @@ PERSISTENT_LEVEL = "persistent"
 #: stripped before the wire.
 PERSISTENT_MODEL_SUFFIX = "-persistent"
 
-#: What the catalog's ``clock.curr_time`` mention becomes on this wire.
-CLOCK_HINT = "the `terminal` tool (`date -u +%Y-%m-%dT%H:%M:%SZ`)"
-#: How this harness waits between checks (codex-rs sleeps inside its own turn; Hermes' equivalent is
-#: the shell it already has, foreground-capped at 600s per call).
-WAIT_HINT = "the `terminal` tool (`sleep <seconds>`, at most 600 per call)"
+#: What the catalog's ``clock.curr_time`` mention becomes on this wire: our own tool of that shape
+#: (tools/persistent_mode_tools.py), not a shell round trip.
+CLOCK_HINT = "the `clock_curr_time` tool"
+#: How this harness waits between checks — the in-turn waiter, capped at 600s per call like the shell
+#: it replaces, so a long watch is a repeat call rather than one blocking one.
+WAIT_HINT = "the `sleep_seconds` tool (at most 600 seconds per call; call it again to wait longer)"
 #: Interim updates need no extra tool here: assistant text streams to the user as it is produced.
 ASYNC_HINT = "(your own text: it streams to the user as you write it — no separate tool)"
 

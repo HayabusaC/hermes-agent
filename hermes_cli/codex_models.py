@@ -93,14 +93,23 @@ def _add_context_variants(model_ids: list[str], windows: Optional[dict] = None) 
         variant = model_id + CODEX_CONTEXT_VARIANT_SUFFIX
         if model_id.endswith(CODEX_CONTEXT_VARIANT_SUFFIX) or variant in present or variant in out:
             continue
-        if codex_extended_window(model_id, *(windows or {}).get(model_id, (None, None))) is not None:
+        from agent.model_metadata import strip_codex_context_variant_suffix as _strip_alias
+
+        base = _strip_alias(model_id)
+        if codex_extended_window(base, *(windows or {}).get(base, (None, None))) is not None:
             out.append(variant)
     return out
 
 
 def _finalize_codex_models(model_ids: list[str], windows: Optional[dict] = None) -> list[str]:
-    """Forward-compat synthesis + large-context variant synthesis."""
-    return _add_context_variants(_add_forward_compat_models(model_ids), windows)
+    """Forward-compat synthesis + persistent rows + large-context variant synthesis.
+
+    Order matters: the persistent row must exist BEFORE the context variants so it gets its own
+    ``…-persistent-900k`` sibling, which the desktop collapses into that row's 872K switch.
+    """
+    return _add_context_variants(
+        _add_persistent_variants(_add_forward_compat_models(model_ids)), windows
+    )
 
 
 def _catalog_windows(entries: object) -> dict[str, tuple[object, object]]:
@@ -238,7 +247,7 @@ def get_codex_model_ids(access_token: Optional[str] = None, base_url: Optional[s
     if access_token:
         api_models = _fetch_models_from_api(access_token, base_url=base_url)
         if api_models:  # variants were judged against the catalog's windows; never re-add them here
-            return _add_persistent_variants(_add_forward_compat_models(api_models))
+            return _finalize_codex_models(api_models)
     # Late: models_catalog_static builds its codex table from this module at import time.
     from hermes_cli.models_catalog_static import CuratedFallbackModels
 

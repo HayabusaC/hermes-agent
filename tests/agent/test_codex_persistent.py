@@ -151,3 +151,21 @@ class TestPickerAlias:
         assert kwargs["model"] == "gpt-6.3-astra"          # alias stripped
         assert "reasoning" not in kwargs                    # the mode sends no effort
         assert "<persistent_mode>" in blob and "The task deadline is" in blob
+
+
+class TestPickerShape:
+    """`-persistent` is its own row; `-900k` (base and persistent alike) is the row's switch."""
+
+    def test_finalizer_emits_the_row_and_its_context_sibling(self, monkeypatch):
+        from hermes_cli.codex_models import _finalize_codex_models
+
+        monkeypatch.setattr(cp, "supports_persistent", lambda m: cp.bare_model(m) == "gpt-6.3-astra")
+        rows = _finalize_codex_models(
+            ["gpt-6.3-astra", "gpt-5.6-astra"], {"gpt-6.3-astra": (400_000, 872_000)}
+        )
+        assert "gpt-6.3-astra-persistent" in rows, rows
+        # the persistent row carries its own 872K switch target
+        assert "gpt-6.3-astra-persistent-900k" in rows, rows
+        # and it comes from the BASE slug's window, not an alias lookup
+        assert rows.index("gpt-6.3-astra-persistent") < rows.index("gpt-6.3-astra-persistent-900k")
+        assert not any(r.endswith("-persistent") for r in rows if "5.6" in r)

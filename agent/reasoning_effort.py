@@ -43,8 +43,12 @@ CODEX_ASTRA_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 _ASTRA_SLUG_RE = re.compile(r"^gpt-6(?:\.\d+)?-astra(?:-\d+k)?$")
 ASTRA_MODEL_IDS: frozenset[str] = frozenset({"gpt-6-astra", "gpt-6-astra-900k", "gpt-6.3-astra"})
 GPT62_MODEL_IDS: frozenset[str] = frozenset({"gpt-6.2-astra", "gpt-6.2-sol"})
-#: GPT-6 Sol/Terra/Luna (the 5.6 successors; ``-pro``/``-900k``/dated snapshots share the prefix).
-GPT6_TIER_PREFIXES: tuple[str, ...] = ("gpt-6-sol", "gpt-6-luna")
+#: GPT-6 Sol/Luna and GPT-6.1 Terra: the GPT-5.6 vocabulary (``none`` still accepted). Terra shares
+#: this set rather than Astra's no-disable one — live 2026-12-12, ``none`` answers 200 while
+#: ``minimal`` 400s with "Supported values are: 'none', 'low', 'medium', 'high', 'xhigh', and 'max'",
+#: and its catalog entry stops at ``max`` (no ``ultra``/``persistent``). It previously fell through
+#: to CODEX_LEGACY_EFFORTS and lost ``max``.
+GPT6_TIER_PREFIXES: tuple[str, ...] = ("gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra")
 #: GPT-6.1 Sol takes Astra's ``low..max`` ladder (``none`` 400s, live 2026-09-29) without Astra's
 #: account gating, so it stays in the static catalogs.
 NO_DISABLE_TIER_PREFIXES: tuple[str, ...] = ("gpt-6.1-sol",)

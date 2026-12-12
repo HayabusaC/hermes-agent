@@ -234,6 +234,29 @@ class TestAstraFamilyVocabulary:
         assert "ultra" not in route_supported_efforts("openai-codex", "gpt-5.5", "codex_app_server")
 
 
+class TestGpt61TerraVocabulary:
+    """Terra takes the GPT-5.6 vocabulary, not Astra's no-disable one.
+
+    Live 2026-12-12 on the Codex route: ``none`` → 200, ``max`` → 200, ``minimal`` → 400 with
+    "Supported values are: 'none', 'low', 'medium', 'high', 'xhigh', and 'max'". The slug matched no
+    list before, so it fell to CODEX_LEGACY_EFFORTS and ``max`` silently clamped to ``xhigh``.
+    """
+
+    @pytest.mark.parametrize("model", ["gpt-6.1-terra", "gpt-6.1-terra-900k", "openai/gpt-6.1-terra"])
+    def test_terra_keeps_max_and_none(self, model):
+        from agent.reasoning_effort import CODEX_GPT56_EFFORTS, clamp_effort, codex_supported_efforts
+
+        assert codex_supported_efforts(model) is CODEX_GPT56_EFFORTS
+        assert "max" in codex_supported_efforts(model)
+        assert "none" in codex_supported_efforts(model)
+        assert clamp_effort("max", codex_supported_efforts(model)) == "max"
+
+    def test_terra_is_not_astra_gated(self):
+        from agent.reasoning_effort import is_astra_model
+
+        assert not is_astra_model("gpt-6.1-terra")
+
+
 class TestRequestedEffort:
     def test_extracts_effort(self):
         assert requested_effort({"enabled": True, "effort": "High"}) == "high"

@@ -65,7 +65,11 @@ def _add_persistent_variants(model_ids: list[str]) -> list[str]:
     seen = set(model_ids)
     for model_id in model_ids:
         out.append(model_id)
-        if model_id.endswith(suffix):
+        # ONLY a base row gets a persistent sibling. A `-900k`/`-fast`/`-persistent` id is already a
+        # variant — appending the suffix to those produced `gpt-6.3-astra-900k-persistent` and
+        # `…-persistent-900k-persistent` in the picker.
+        low = model_id.strip().lower()
+        if low.endswith(suffix) or low.endswith("-900k") or low.endswith("-fast"):
             continue
         alias = model_id + suffix
         if alias in seen or alias in out:

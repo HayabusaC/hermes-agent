@@ -169,3 +169,26 @@ class TestPickerShape:
         # and it comes from the BASE slug's window, not an alias lookup
         assert rows.index("gpt-6.3-astra-persistent") < rows.index("gpt-6.3-astra-persistent-900k")
         assert not any(r.endswith("-persistent") for r in rows if "5.6" in r)
+
+
+class TestNoVariantOfVariant:
+    """Only BASE rows get a persistent sibling (2026-12-12: the picker listed
+    `gpt-6.3-astra-900k-persistent` and `…-persistent-900k-persistent`)."""
+
+    def test_context_and_fast_variants_get_no_persistent_sibling(self, monkeypatch):
+        from hermes_cli.codex_models import _add_persistent_variants
+
+        monkeypatch.setattr(cp, "supports_persistent", lambda m: True)
+        rows = _add_persistent_variants(["gpt-6.3-astra", "gpt-6.3-astra-900k", "gpt-6.3-astra-fast"])
+        assert rows == ["gpt-6.3-astra", "gpt-6.3-astra-persistent", "gpt-6.3-astra-900k", "gpt-6.3-astra-fast"]
+
+    def test_finalize_is_idempotent_and_never_chains_suffixes(self, monkeypatch):
+        from hermes_cli.codex_models import _finalize_codex_models
+
+        monkeypatch.setattr(cp, "supports_persistent", lambda m: True)
+        windows = {"gpt-6.3-astra": (400_000, 872_000)}
+        once = _finalize_codex_models(["gpt-6.3-astra", "gpt-6.3-astra-900k"], windows)
+        assert once == _finalize_codex_models(once, windows)
+        for row in once:
+            assert "-900k-persistent" not in row and "-persistent-900k-persistent" not in row, once
+        assert "gpt-6.3-astra-persistent-900k" in once      # the row's 872K switch target

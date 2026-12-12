@@ -35,7 +35,13 @@ CODEX_LEGACY_EFFORTS: tuple[str, ...] = ("none", "low", "medium", "high", "xhigh
 # GPT-6 Astra is account-gated and its Responses API accepts no disable/minimal
 # wire level; callers normalize those requests to ``low`` at the transport boundary.
 CODEX_ASTRA_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
-ASTRA_MODEL_IDS: frozenset[str] = frozenset({"gpt-6-astra", "gpt-6-astra-900k"})
+#: Every Astra generation (``gpt-6-astra``, ``gpt-6.2-astra``, ``gpt-6.3-astra``, …) takes the same
+#: ``low..max`` vocabulary, so the family is matched by slug SHAPE: a new version must not need an edit
+#: here (a frozen list is exactly how 6.3 lost ``max``). Only the ``-900k`` picker alias is admitted —
+#: inventing ``-pro``/``-mini`` variants would hand Astra's no-disable contract to a relay slug that may
+#: be a different model (see test_new_contract_does_not_capture_predecessors_or_invent_variants).
+_ASTRA_SLUG_RE = re.compile(r"^gpt-6(?:\.\d+)?-astra(?:-\d+k)?$")
+ASTRA_MODEL_IDS: frozenset[str] = frozenset({"gpt-6-astra", "gpt-6-astra-900k", "gpt-6.3-astra"})
 GPT62_MODEL_IDS: frozenset[str] = frozenset({"gpt-6.2-astra", "gpt-6.2-sol"})
 #: GPT-6 Sol/Terra/Luna (the 5.6 successors; ``-pro``/``-900k``/dated snapshots share the prefix).
 GPT6_TIER_PREFIXES: tuple[str, ...] = ("gpt-6-sol", "gpt-6-luna")
@@ -133,10 +139,13 @@ def gemini_thinking_config(model: Optional[str], reasoning_config: object) -> Op
 
 
 def is_astra_model(model: Optional[str]) -> bool:
-    """``gpt-6-astra`` or its Hermes-side ``-900k`` picker alias, with or without a ``vendor/`` prefix.
-    The single home for the slug set: picker gating, effort vocabulary and the request sanitizer all
-    key off it, so a new Astra alias is one edit."""
-    return (model or "").strip().lower().rsplit("/", 1)[-1] in ASTRA_MODEL_IDS
+    """Any ``gpt-6[.<version>]-astra`` slug — ``gpt-6-astra``, ``gpt-6.2-astra``, ``gpt-6.3-astra`` and
+    later versions, with the Hermes ``-900k`` picker alias, the public-API ``-pro`` variant, and an
+    optional ``vendor/`` prefix. Shape-matched rather than a frozen slug list so a new Astra generation
+    inherits the ``low..max`` vocabulary without a code change. The single home for the family: picker
+    gating, effort vocabulary and the request sanitizer all key off it."""
+    bare = (model or "").strip().lower().rsplit("/", 1)[-1]
+    return bare in ASTRA_MODEL_IDS or bool(_ASTRA_SLUG_RE.match(bare))
 
 
 def is_gpt62_model(model: Optional[str]) -> bool:

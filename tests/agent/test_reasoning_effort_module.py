@@ -174,6 +174,66 @@ class TestCodexVocabulary:
         assert clamp_effort("ultra", supported) == "max"
 
 
+class TestAstraFamilyVocabulary:
+    """The Astra line is matched by slug SHAPE, not a frozen list.
+
+    Every generation takes the same ``low..max`` vocabulary, and a generation the frozen
+    lists never saw must not fall back to the legacy ladder — that is exactly how 6.3
+    shipped into Hermes without ``max`` (its slug was absent from ``ASTRA_MODEL_IDS``, so
+    ``max`` clamped down to ``xhigh``)."""
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "gpt-6-astra",
+            "gpt-6.2-astra",
+            "gpt-6.3-astra",
+            "gpt-6.3-astra-900k",
+            "openai/gpt-6.3-astra",
+            "gpt-6.4-astra",
+        ],
+    )
+    def test_astra_generations_keep_max(self, model):
+        from agent.reasoning_effort import (
+            CODEX_ASTRA_EFFORTS,
+            codex_supported_efforts,
+            is_astra_model,
+        )
+
+        assert is_astra_model(model)
+        assert codex_supported_efforts(model) is CODEX_ASTRA_EFFORTS
+        assert clamp_effort("max", codex_supported_efforts(model)) == "max"
+
+    def test_astra_has_no_disable_levels(self):
+        """``none``/``minimal`` 400 on Astra; the picker must not offer them."""
+        from agent.reasoning_effort import codex_supported_efforts
+
+        supported = codex_supported_efforts("gpt-6.3-astra")
+        assert "none" not in supported
+        assert "minimal" not in supported
+
+    @pytest.mark.parametrize("model", ["gpt-6-astra-mini", "gpt-6.3-astra-pro", "gpt-5.1-codex-max"])
+    def test_astra_lookalikes_stay_legacy(self, model):
+        from agent.reasoning_effort import (
+            CODEX_LEGACY_EFFORTS,
+            codex_supported_efforts,
+            is_astra_model,
+        )
+
+        assert not is_astra_model(model)
+        assert codex_supported_efforts(model) is CODEX_LEGACY_EFFORTS
+
+    def test_app_server_exposes_ultra_only_where_max_exists(self):
+        """``ultra`` is codex's own harness mode: offered on the app-server runtime only when
+        the model's ladder reaches ``max``, and never on a legacy model."""
+        from agent.reasoning_effort import route_supported_efforts
+
+        astra = route_supported_efforts("openai-codex", "gpt-6.3-astra", "codex_app_server")
+        assert astra[-1] == "ultra" and "max" in astra
+        assert "ultra" not in route_supported_efforts("openai-codex", "gpt-6.3-astra", "codex_responses")
+        assert "ultra" not in route_supported_efforts("openai-codex", "gpt-5.5", "codex_app_server")
+
+
 class TestRequestedEffort:
     def test_extracts_effort(self):
         assert requested_effort({"enabled": True, "effort": "High"}) == "high"

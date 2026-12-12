@@ -308,13 +308,25 @@ def _persistent_requested(model: str, params: dict[str, Any]) -> bool:
     return str(effort or "").strip().lower() == PERSISTENT_LEVEL
 
 
-def _persistent_active(model: str, params: dict[str, Any]) -> bool:
-    """Persistent mode applies only on the ChatGPT-auth Codex route, for a model whose catalog lists it."""
-    if not _persistent_requested(model, params) or params.get("is_codex_backend") is not True:
-        return False
+def _persistent_kind(model: str, params: dict[str, Any]) -> Optional[str]:
+    """How this route implements persistent reasoning: ``"codex"``, ``"api"``, or None.
+
+    * ``"codex"`` — the ChatGPT-auth Codex endpoint has no persistent of its own: the mode is the
+      client-side contract (catalog blocks + deadline bookkeeping, no ``reasoning`` on the wire).
+    * ``"api"`` — api.openai.com serves it: ``reasoning.experimental.persistent`` plus the hosted
+      ``clock`` tool, with the effort omitted. Both are the SAME mode for the caller.
+    """
+    if not _persistent_requested(model, params):
+        return None
     from agent import codex_persistent
 
-    return codex_persistent.supports_persistent(model)
+    if not codex_persistent.supports_persistent(model):
+        return None
+    if params.get("is_codex_backend") is True:
+        return "codex"
+    if _is_openai_api_origin(params.get("base_url")):
+        return "api"
+    return None
 
 
 def _persistent_block(model: str, params: dict[str, Any], messages: Any = None) -> Optional[str]:
@@ -324,7 +336,7 @@ def _persistent_block(model: str, params: dict[str, Any], messages: Any = None) 
     a NEW user turn gets a fresh 24h window (codex-rs refreshes on turn boundaries as well as on the
     catalog's refresh interval).
     """
-    if not _persistent_active(model, params):
+    if _persistent_kind(model, params) != "codex":
         return None
     from agent import codex_persistent
 
@@ -354,9 +366,9 @@ def _resolve_reasoning(model: str, params: dict[str, Any]) -> tuple[Any, bool]:
         elif reasoning_config.get("effort"):
             reasoning_effort = reasoning_config["effort"]
 
-    # Persistent mode owns the turn's time budget client-side (codex-rs contract): the level never
-    # goes out as an effort, so the request carries no ``reasoning`` field at all.
-    if _persistent_active(model, params):
+    # Persistent mode never carries an effort — on the Codex route the field is omitted entirely, on
+    # api.openai.com ``reasoning`` becomes the experimental block (_reasoning_fields).
+    if _persistent_kind(model, params):
         return None, False
 
     # Wire vocabularies are declared in agent.reasoning_effort; the shared clamp policy (nearest weaker
@@ -671,6 +683,7 @@ def _sends_all_turns(model: Any, params: dict[str, Any]) -> bool:
 def _reasoning_fields(
     model: str, params: dict[str, Any], *, effort: Any, enabled: bool, replay_encrypted_reasoning: bool,
     is_xai_responses: bool, profile_reasoning: bool, all_turns: bool = False,
+    api_persistent: bool = False,
 ) -> dict[str, Any]:
     """``reasoning`` / ``include`` request fields for the endpoint family.
 
@@ -683,6 +696,13 @@ def _reasoning_fields(
     """
     include = ["reasoning.encrypted_content"] if replay_encrypted_reasoning else []
     fields: dict[str, Any] = {}
+    if api_persistent:
+        # api.openai.com runs the mode itself; ``24h`` is the only deadline it accepts and the effort
+        # must stay unset (the two are mutually exclusive). The hosted clock rides in ``tools``.
+        fields["reasoning"] = {"experimental": {"persistent": {"deadline": "24h"}}}
+        if include:
+            fields["include"] = include
+        return fields
     if enabled and is_xai_responses:
         from agent.model_metadata import grok_supports_reasoning_effort
 
@@ -831,6 +851,8 @@ class ResponsesApiTransport(ProviderTransport):
         if persistent_block:
             instructions = f"{instructions.rstrip()}\n\n{persistent_block}"
             params["persistent_mode"] = True
+        persistent_kind = _persistent_kind(model, params)
+        params["persistent_kind"] = persistent_kind
 
         from agent.codex_responses_adapter import apply_developer_instructions_if_needed, responses_endpoint_quirks
 
@@ -895,11 +917,22 @@ class ResponsesApiTransport(ProviderTransport):
         self._last_sent_all_turns = (
             reasoning_enabled and _sends_all_turns(wire_model, params) and wire_model not in self._all_turns_rejected
         )
+        if persistent_kind == "api":
+            # api.openai.com implements the mode itself: a hosted clock (the model checks it) and the
+            # experimental reasoning block replace the client-side bookkeeping.
+            hosted_clock = {"type": "clock"}
+            clock_tools = [*(response_tools or [])]
+            if not any(isinstance(t, dict) and t.get("type") == "clock" for t in clock_tools):
+                clock_tools.append(hosted_clock)
+                response_tools = clock_tools
+                kwargs["tools"] = clock_tools
+                kwargs["tool_choice"] = "auto"
         kwargs.update(_reasoning_fields(
             model, params, effort=reasoning_effort, enabled=reasoning_enabled,
             replay_encrypted_reasoning=replay_encrypted_reasoning,
             is_xai_responses=is_xai_responses, profile_reasoning=endpoint.profile_reasoning,
             all_turns=self._last_sent_all_turns,
+            api_persistent=persistent_kind == "api",
         ))
         # agent.text_verbosity -> top-level ``text.verbosity`` (#20203). Unset sends nothing;
         # xAI's /responses rejects unknown top-level fields, same as service_tier below.

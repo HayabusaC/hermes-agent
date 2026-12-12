@@ -1454,7 +1454,31 @@ def _openai_catalog(normalized: str, force_refresh: bool) -> Optional[list[str]]
     # Astra is intentionally absent from offline/static catalogs: the official API's
     # account-scoped /models response is the only source that may advertise it.
     discovered.extend(m for m in live if is_astra_model(m))
-    return discovered or curated or live
+    return _add_api_persistent_rows(discovered or curated or live)
+
+
+def _add_api_persistent_rows(models: list[str]) -> list[str]:
+    """Append ``<slug>-persistent`` for models that support the mode.
+
+    On api.openai.com persistent is a request field, not a model id, so the row is Hermes' own alias
+    (stripped before the wire: transport sends ``reasoning.experimental.persistent``). It is offered
+    only where the account's Codex catalog says the MODEL supports the mode — the platform ``/models``
+    listing has no capability data.
+    """
+    from agent.codex_persistent import PERSISTENT_MODEL_SUFFIX, supports_persistent
+
+    out: list[str] = []
+    seen = set(models)
+    for model in models:
+        out.append(model)
+        low = model.strip().lower()
+        if low.endswith(PERSISTENT_MODEL_SUFFIX) or low.endswith("-900k") or low.endswith("-fast"):
+            continue
+        alias = model + PERSISTENT_MODEL_SUFFIX
+        if alias not in seen and supports_persistent(model):
+            out.append(alias)
+            seen.add(alias)
+    return out
 
 
 def _custom_catalog(normalized: str, force_refresh: bool) -> Optional[list[str]]:

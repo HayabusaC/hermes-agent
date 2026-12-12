@@ -192,3 +192,44 @@ class TestNoVariantOfVariant:
         for row in once:
             assert "-900k-persistent" not in row and "-persistent-900k-persistent" not in row, once
         assert "gpt-6.3-astra-persistent-900k" in once      # the row's 872K switch target
+
+
+class TestApiRoute:
+    """api.openai.com implements the mode SERVER-side: experimental reasoning + hosted clock."""
+
+    def _kw(self, base_url: str, is_codex: bool):
+        from agent.transports.codex import ResponsesApiTransport
+
+        return ResponsesApiTransport().build_kwargs(
+            model="gpt-6.3-astra-persistent",
+            messages=[{"role": "system", "content": "BASE"}, {"role": "user", "content": "hi"}],
+            tools=None,
+            provider="openai" if not is_codex else "openai-codex",
+            base_url=base_url,
+            is_codex_backend=is_codex,
+            session_id="s",
+            cache_scope_id="s",
+            reasoning_config={"enabled": True, "effort": "medium"},
+            instructions="BASE",
+        )
+
+    def test_api_route_sends_the_experimental_block_and_clock(self):
+        kw = self._kw("https://api.openai.com/v1", False)
+        assert kw["model"] == "gpt-6.3-astra"
+        assert kw["reasoning"] == {"experimental": {"persistent": {"deadline": "24h"}}}
+        assert any(t.get("type") == "clock" for t in kw.get("tools") or [])
+        import json
+
+        assert "<persistent_mode>" not in json.dumps(kw)   # no client-side blocks here
+
+    def test_codex_route_keeps_the_client_contract(self):
+        import json
+
+        kw = self._kw("https://chatgpt.com/backend-api/codex", True)
+        assert "reasoning" not in kw
+        assert "<persistent_mode>" in json.dumps(kw)
+
+    def test_a_custom_relay_is_left_alone(self):
+        kw = self._kw("https://relay.example.com/v1", False)
+        # neither mechanism: the mode is not claimed where the route cannot honour it
+        assert "experimental" not in json.dumps(kw.get("reasoning") or {})

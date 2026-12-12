@@ -161,6 +161,8 @@ export function createFirstRunSetupGate({
     localGatewayWasReady = true
   }
 
+  const wasLocalGatewayReady = () => localGatewayWasReady
+
   return {
     abandonForRemoteApply,
     continueLocal,
@@ -170,6 +172,7 @@ export function createFirstRunSetupGate({
     refuseReinstallAfterReady,
     resetForRepair,
     resetForRetry,
-    wait
+    wait,
+    wasLocalGatewayReady
   }
 }

@@ -34,6 +34,10 @@ logger = logging.getLogger(__name__)
 #: The catalog level that selects the mode (never sent as ``reasoning.effort``).
 PERSISTENT_LEVEL = "persistent"
 
+#: Picker alias: ``gpt-6.3-astra-persistent`` is its own row (a mode is not a rung of the ladder),
+#: stripped before the wire.
+PERSISTENT_MODEL_SUFFIX = "-persistent"
+
 #: What the catalog's ``clock.curr_time`` mention becomes on this wire.
 CLOCK_HINT = "the `terminal` tool (`date -u +%Y-%m-%dT%H:%M:%SZ`)"
 #: How this harness waits between checks (codex-rs sleeps inside its own turn; Hermes' equivalent is
@@ -110,7 +114,7 @@ def refresh_catalog(*, timeout: float = 15.0) -> int:
 
 def catalog_entry(model: Optional[str], *, fetch: bool = True) -> Optional[dict]:
     """The model's catalog entry, from the disk cache (one lazy fetch when empty)."""
-    bare = (model or "").strip().lower().rsplit("/", 1)[-1].removesuffix("-900k")
+    bare = bare_model(model).strip().lower().rsplit("/", 1)[-1]
     if not bare:
         return None
     data = _load_cache()
@@ -121,9 +125,24 @@ def catalog_entry(model: Optional[str], *, fetch: bool = True) -> Optional[dict]
     return entry
 
 
+def is_persistent_alias(model: Optional[str]) -> bool:
+    """Whether this id is the ``-persistent`` picker alias."""
+    return (model or "").strip().lower().endswith(PERSISTENT_MODEL_SUFFIX)
+
+
+def bare_model(model: Optional[str]) -> str:
+    """The base slug for a picker alias (``-900k`` then ``-persistent`` removed, vendor prefix kept)."""
+    raw = (model or "").strip()
+    if raw.lower().endswith("-900k"):          # the context variant wraps the mode alias
+        raw = raw[: -len("-900k")]
+    if raw.lower().endswith(PERSISTENT_MODEL_SUFFIX):
+        raw = raw[: -len(PERSISTENT_MODEL_SUFFIX)]
+    return raw
+
+
 def supports_persistent(model: Optional[str]) -> bool:
     """Whether the catalog advertises the persistent level for this model (memoized)."""
-    key = (model or "").strip().lower().rsplit("/", 1)[-1].removesuffix("-900k")
+    key = bare_model(model).lower().rsplit("/", 1)[-1]
     if key in _SUPPORT_CACHE:
         return _SUPPORT_CACHE[key]
     entry = catalog_entry(model)

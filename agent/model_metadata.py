@@ -1712,11 +1712,18 @@ def is_codex_context_variant(model: Optional[str]) -> bool:
 
 
 def strip_codex_context_variant_suffix(model: Optional[str]) -> str:
-    """The base model a ``-900k`` id means (vendor prefix kept) for everything but the context budget: the wire
-    request, vision, pricing and Fast gates. Syntactic, never a catalog read: the suffix is Hermes' own alias
-    namespace and Codex publishes no slug ending in it. Only the larger window needs catalog/allowlist evidence."""
+    """The base model a Hermes alias (``-900k``, ``-persistent``) means (vendor prefix kept) for everything
+    but the alias itself: the wire request, vision, pricing and Fast gates. Syntactic, never a catalog read:
+    both suffixes are Hermes' own alias namespace and Codex publishes no slug ending in them. Only the larger
+    context window and the persistent mode need catalog/allowlist evidence."""
     raw = (model or "").strip()
-    return raw[: -len(CODEX_CONTEXT_VARIANT_SUFFIX)] if raw.lower().endswith(CODEX_CONTEXT_VARIANT_SUFFIX) else raw
+    from agent.codex_persistent import PERSISTENT_MODEL_SUFFIX
+
+    if raw.lower().endswith(CODEX_CONTEXT_VARIANT_SUFFIX):   # -900k wraps the mode alias
+        raw = raw[: -len(CODEX_CONTEXT_VARIANT_SUFFIX)]
+    if raw.lower().endswith(PERSISTENT_MODEL_SUFFIX):
+        raw = raw[: -len(PERSISTENT_MODEL_SUFFIX)]
+    return raw
 
 
 has_codex_context_variant = is_codex_900k_base  # picker-side alias

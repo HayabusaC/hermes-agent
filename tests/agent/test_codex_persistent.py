@@ -100,3 +100,54 @@ class TestVocabulary:
         supported = route_supported_efforts("openai-codex", "gpt-6.3-astra")
         assert clamp_effort(PERSISTENT_LEVEL, supported) == PERSISTENT_LEVEL
         assert clamp_effort("max", supported) == "max"
+
+
+class TestPickerAlias:
+    """`persistent` surfaces as its own model row, not as a rung of the effort ladder."""
+
+    def test_alias_helpers(self):
+        assert cp.is_persistent_alias("gpt-6.3-astra-persistent")
+        assert not cp.is_persistent_alias("gpt-6.3-astra")
+        assert cp.bare_model("gpt-6.3-astra-persistent") == "gpt-6.3-astra"
+        assert cp.bare_model("gpt-6.3-astra-persistent-900k") == "gpt-6.3-astra"
+        # the alias resolves the same catalog entry
+        assert cp.supports_persistent("gpt-6.3-astra-persistent")
+
+    def test_variants_added_only_where_the_catalog_supports_it(self, monkeypatch):
+        from hermes_cli.codex_models import _add_persistent_variants
+
+        monkeypatch.setattr(cp, "supports_persistent", lambda m: m.startswith("gpt-6.3-astra"))
+        rows = _add_persistent_variants(["gpt-5.6-sol", "gpt-6.3-astra", "gpt-6.3-astra-persistent"])
+        assert rows == ["gpt-5.6-sol", "gpt-6.3-astra", "gpt-6.3-astra-persistent"]
+
+    def test_the_alias_never_reaches_the_wire(self):
+        from agent.model_metadata import strip_codex_context_variant_suffix
+
+        assert strip_codex_context_variant_suffix("gpt-6.3-astra-persistent") == "gpt-6.3-astra"
+        assert strip_codex_context_variant_suffix("gpt-6.3-astra-persistent-900k") == "gpt-6.3-astra"
+
+    def test_transport_treats_the_alias_as_the_mode(self):
+        from agent.transports.codex import ResponsesApiTransport
+
+        transport = ResponsesApiTransport()
+        params = dict(
+            provider="openai-codex",
+            base_url="https://chatgpt.com/backend-api/codex",
+            is_codex_backend=True,
+            session_id="alias-verify",
+            cache_scope_id="alias-verify",
+            reasoning_config={"enabled": True, "effort": "medium"},  # the row overrides the rung
+            instructions="BASE",
+        )
+        kwargs = transport.build_kwargs(
+            model="gpt-6.3-astra-persistent",
+            messages=[{"role": "system", "content": "BASE"}, {"role": "user", "content": "hi"}],
+            tools=None,
+            **params,
+        )
+        import json
+
+        blob = json.dumps(kwargs, ensure_ascii=False)
+        assert kwargs["model"] == "gpt-6.3-astra"          # alias stripped
+        assert "reasoning" not in kwargs                    # the mode sends no effort
+        assert "<persistent_mode>" in blob and "The task deadline is" in blob

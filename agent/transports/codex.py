@@ -293,8 +293,16 @@ _UNPROJECTABLE_DISABLE_WARNED: set[str] = set()
 _PROMPT_CACHE_OPTIONS_DROP_WARNED = False
 
 
-def _persistent_requested(params: dict[str, Any]) -> bool:
-    """Whether this request asked for Codex persistent mode (a client-side mode, not a ladder rung)."""
+def _persistent_requested(model: str, params: dict[str, Any]) -> bool:
+    """Whether this request asked for Codex persistent mode (a client-side mode, not a ladder rung).
+
+    Two ways in: the ``<slug>-persistent`` picker alias (its own row, the way users pick it) or an
+    explicit ``reasoning_effort: persistent`` from config/``--reasoning``.
+    """
+    from agent import codex_persistent
+
+    if codex_persistent.is_persistent_alias(model):
+        return True
     config = params.get("reasoning_config")
     effort = config.get("effort") if isinstance(config, dict) else None
     return str(effort or "").strip().lower() == PERSISTENT_LEVEL
@@ -302,7 +310,7 @@ def _persistent_requested(params: dict[str, Any]) -> bool:
 
 def _persistent_active(model: str, params: dict[str, Any]) -> bool:
     """Persistent mode applies only on the ChatGPT-auth Codex route, for a model whose catalog lists it."""
-    if not _persistent_requested(params) or params.get("is_codex_backend") is not True:
+    if not _persistent_requested(model, params) or params.get("is_codex_backend") is not True:
         return False
     from agent import codex_persistent
 

@@ -51,6 +51,30 @@ def _add_forward_compat_models(model_ids: list[str]) -> list[str]:
     return ordered
 
 
+def _add_persistent_variants(model_ids: list[str]) -> list[str]:
+    """Insert ``<slug>-persistent`` rows after every base slug whose catalog lists the mode.
+
+    Persistent is a client-side MODE (agent.codex_persistent): as an effort it would sit in a ladder
+    it does not belong to, so it surfaces the way users pick everything else — as its own model row.
+    The suffix never reaches the wire; the transport strips it and turns the mode on.
+    """
+    from agent.codex_persistent import PERSISTENT_MODEL_SUFFIX as suffix
+    from agent.codex_persistent import supports_persistent
+
+    out: list[str] = []
+    seen = set(model_ids)
+    for model_id in model_ids:
+        out.append(model_id)
+        if model_id.endswith(suffix):
+            continue
+        alias = model_id + suffix
+        if alias in seen or alias in out:
+            continue
+        if supports_persistent(model_id):
+            out.append(alias)
+    return out
+
+
 def _add_context_variants(model_ids: list[str], windows: Optional[dict] = None) -> list[str]:
     """Insert ``<slug>-900k`` large-context picker variants after eligible base slugs.
 
@@ -214,7 +238,7 @@ def get_codex_model_ids(access_token: Optional[str] = None, base_url: Optional[s
     if access_token:
         api_models = _fetch_models_from_api(access_token, base_url=base_url)
         if api_models:  # variants were judged against the catalog's windows; never re-add them here
-            return _add_forward_compat_models(api_models)
+            return _add_persistent_variants(_add_forward_compat_models(api_models))
     # Late: models_catalog_static builds its codex table from this module at import time.
     from hermes_cli.models_catalog_static import CuratedFallbackModels
 

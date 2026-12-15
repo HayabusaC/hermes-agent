@@ -33,6 +33,9 @@ logger = logging.getLogger(__name__)
 _HERMES_CORE_TOOLS = [
     "web_search", "web_extract",
     "terminal", "process_manage",
+    # In-turn clock and waiting (tools/persistent_mode_tools.py): core tools, not terminal-only, so a
+    # persistent run can check its deadline and wait even where shell access is off by default.
+    "clock_curr_time", "sleep_seconds",
     "read_file", "write_file", "patch", "search_files",
     "vision_analyze", "image_generate",
     "skills_list", "skill_view", "skill_manage",

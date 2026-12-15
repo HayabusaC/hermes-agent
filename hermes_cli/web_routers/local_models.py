@@ -604,11 +604,11 @@ def local_models_hardware():
         "ram_total_bytes": ram_total, "ram_available_bytes": ram_avail, "vram_label": _human_gb(budget.total_device_bytes),
         "gpu_name": None, "gpu_util_percent": None, "vram_used_bytes": None,
     }
-    out.update(_quiet(_nvidia_smi_facts, {}))
     # CPU / thermal / fan and the Intel iGPU fallback live in the user-layer
     # `host-resources` plugin (/api/plugins/host-resources/sensors): they read this
     # machine's hwmon/EC/sysfs, not the local-model budget, and nothing upstream
-    # needs them.
+    # needs them. (Upstream's `if not budget.cpu_engine:` guard wrapped the
+    # `_nvidia_smi_facts` call this fork dropped with that move, so it goes too.)
     return out
 
 

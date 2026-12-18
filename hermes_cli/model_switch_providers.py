@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import http.client
 import os
+import re
 import time
 import threading as _threading
 from dataclasses import dataclass, field
@@ -24,6 +25,46 @@ logger = logging.getLogger("hermes_cli.model_switch")
 # rows that are already a curated list (Nous = curated + Portal picks, OpenRouter = curated ∩ live),
 # where the cap only cut the bottom "Free tier" block and the Portal's appended recommendations.
 _UNCAPPED_PICKER_PROVIDERS: frozenset[str] = frozenset({"opencode-zen", "opencode-go", "nous", "openrouter"})
+
+_MODEL_ID_CHUNKS = re.compile(r"(\d+)")
+
+
+def natural_model_sort_key(model_id: Any) -> tuple:
+    """Title-case-insensitive, numeric-aware sort key for a model id.
+
+    ``/v1/models`` returns ids in arbitrary order and a config ``models:`` mapping carries file
+    order — neither is a ranking — so picker rows are listed alphabetically. Digit runs compare
+    numerically (``gpt-9`` before ``gpt-10``).
+    """
+    text = str(model_id or "").strip().lower()
+    return tuple(
+        (0, int(chunk), "") if chunk.isdigit() else (1, 0, chunk)
+        for chunk in _MODEL_ID_CHUNKS.split(text) if chunk
+    )
+
+
+def _picker_models_sort_enabled() -> bool:
+    """``display.sort_models`` (default off): list each provider's models alphabetically in the
+    pickers instead of the catalog's own order (curated rankings / live ``/v1/models`` order)."""
+    try:
+        from hermes_cli.config import load_config_readonly
+        display = load_config_readonly().get("display")
+        return bool(isinstance(display, dict) and display.get("sort_models"))
+    except Exception:  # health: allow BLE001 -- cosmetic display preference; any config read failure must fall back to the catalog order, never break a picker
+        return False
+
+
+def sort_provider_row_models(rows: list) -> None:
+    """Sort every row's ``models`` list in place when ``display.sort_models`` is on (see
+    :func:`natural_model_sort_key`)."""
+    if not _picker_models_sort_enabled():
+        return
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        models = row.get("models")
+        if isinstance(models, list) and len(models) > 1:
+            row["models"] = sorted(models, key=natural_model_sort_key)
 
 
 def _save_discovered_models_to_config(
@@ -1477,6 +1518,10 @@ def _finalize_picker_rows(results: list, user_providers, current_model: str) -> 
                     and str(r.get("slug", "")).strip().lower() not in disabled]
     except Exception:
         pass
+
+    # Every row's model list is shown sorted; the current model (when it is not in the catalog)
+    # is injected at the front below so the row still names the active pick.
+    sort_provider_row_models(results)
 
     # A custom/uncurated model set via `/model <provider>/<name>` would be invisible in every
     # picker (main and MoA slot pickers read these rows); inject it at the front of the current

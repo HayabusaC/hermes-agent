@@ -125,6 +125,7 @@ def build_models_payload(
     custom-endpoint discovery budget ``for_picker`` otherwise implies (1.5s vs 5s) — ``None`` keeps
     the coupling, ``False`` retains the full 5s budget (#103843)."""
     from hermes_cli.model_switch import list_authenticated_providers
+    from hermes_cli.model_switch_providers import sort_provider_row_models
 
     rows = list_authenticated_providers(
         current_provider=ctx.current_provider, current_base_url=ctx.current_base_url,
@@ -141,6 +142,10 @@ def build_models_payload(
     moa_row = _moa_provider_row(ctx.current_provider)
     if moa_row is not None:
         rows = [moa_row] + _without_slug(rows, "moa")
+
+    # Rows added above (local runtime, MoA) bypass the shared builder's own sort; keep every
+    # surface listing a provider's models in the same order.
+    sort_provider_row_models(rows)
 
     if explicit_only:
         rows = _filter_explicit_provider_rows(rows, ctx)

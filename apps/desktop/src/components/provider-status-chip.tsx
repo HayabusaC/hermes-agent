@@ -193,22 +193,21 @@ function useChipState(provider: ModelOptionProvider): ChipState | null {
   const reset = (ms: null | number) => (ms === null ? null : formatReset(ms))
 
   if (!windows) {
-    return lastKnownChipState(last, provider, copy, t.shell.statusbar.contextUsagePanel.allowance, reset, locale, now)
-  }
-
-  if (!tightest) {
     // Wallet-style provider (a `providers:` entry with `usage_url`): text only — a balance and
     // today's spend, with no percentage basis — so the chip shows the first line and no bar.
-    if (!details.length) {
-      return null
+    // `usageWindows` answers null for an empty `windows` array, which is exactly the shape a
+    // details-only snapshot arrives in, so the details must be read here — before the last-known
+    // fallback — and not under a later `!tightest` branch this return would never reach.
+    if (details.length) {
+      return {
+        label: details[0],
+        remaining: 0,
+        tip: <span className="whitespace-pre-line">{details.join('\n')}</span>,
+        warn: false
+      }
     }
 
-    return {
-      label: details[0],
-      remaining: 0,
-      tip: <span className="whitespace-pre-line">{details.join('\n')}</span>,
-      warn: false
-    }
+    return lastKnownChipState(last, provider, copy, t.shell.statusbar.contextUsagePanel.allowance, reset, locale, now)
   }
 
   if (!tightest || tightest.remaining > USAGE_NOTICE_PERCENT) {

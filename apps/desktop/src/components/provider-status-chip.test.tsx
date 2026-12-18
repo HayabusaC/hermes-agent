@@ -212,3 +212,17 @@ it('keeps one wake pending through a monthly reset beyond the browser timeout ca
   expect(container.textContent).toBe('')
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it('shows a wallet balance chip for a details-only usage snapshot (empty windows)', () => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW)
+  const row: ModelOptionProvider = {
+    slug: '52ai',
+    name: '52ai',
+    models: ['gpt-6.1-sol'],
+    usage: { windows: [], details: ['Wallet ¥5.0817 CNY', 'Today ¥0.0000 CNY · 0 req'] }
+  }
+
+  const { container } = render(view(row))
+
+  expect(container.textContent).toContain('Wallet ¥5.0817 CNY')
+})

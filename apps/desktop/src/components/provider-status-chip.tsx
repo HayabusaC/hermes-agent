@@ -210,7 +210,7 @@ function useChipState(provider: ModelOptionProvider): ChipState | null {
     return lastKnownChipState(last, provider, copy, t.shell.statusbar.contextUsagePanel.allowance, reset, locale, now)
   }
 
-  if (!tightest || tightest.remaining > USAGE_NOTICE_PERCENT) {
+  if (!tightest) {
     return null
   }
 

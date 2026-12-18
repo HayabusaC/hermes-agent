@@ -39,6 +39,17 @@ def cached_catalog(tmp_path, monkeypatch):
     return cache
 
 
+@pytest.fixture(autouse=True)
+def _seed_persistent_catalog(tmp_path, monkeypatch):
+    """pytest isolates HERMES_HOME, so the on-disk catalog cache is absent: seed the entry every
+    test needs (supports_persistent reads that file)."""
+    cache = tmp_path / "module-catalog.json"
+    cache.write_text(json.dumps({"gpt-6.3-astra": ENTRY}), encoding="utf-8")
+    monkeypatch.setattr(cp, "_cache_path", lambda: cache)
+    monkeypatch.setattr(cp, "_SUPPORT_CACHE", {})
+    return cache
+
+
 class TestRendering:
     def test_both_blocks_and_template_replacement(self):
         text = cp.render(ENTRY, "2026-12-13T00:00:00Z", async_tool="send_message")
@@ -88,11 +99,11 @@ class TestDeadline:
 
 
 class TestVocabulary:
-    def test_level_is_offered_only_where_the_catalog_lists_it(self, monkeypatch):
-        monkeypatch.setattr(cp, "supports_persistent", lambda model: True)
+    def test_level_is_offered_only_where_the_route_supports_it(self):
+        # Upstream owns the route gate now (route_supports_persistent_reasoning): gpt-6.3-astra on
+        # the official Codex route offers persistent, a model without the mode does not.
         assert PERSISTENT_LEVEL in route_supported_efforts("openai-codex", "gpt-6.3-astra")
-        monkeypatch.setattr(cp, "supports_persistent", lambda model: False)
-        assert PERSISTENT_LEVEL not in route_supported_efforts("openai-codex", "gpt-6.3-astra")
+        assert PERSISTENT_LEVEL not in route_supported_efforts("openai-codex", "gpt-5.6-sol")
 
     def test_clamp_never_remaps_the_mode(self):
         # The transport omits `reasoning` for this value; clamping it onto a rung would silently
@@ -149,7 +160,8 @@ class TestPickerAlias:
 
         blob = json.dumps(kwargs, ensure_ascii=False)
         assert kwargs["model"] == "gpt-6.3-astra"          # alias stripped
-        assert "reasoning" not in kwargs                    # the mode sends no effort
+        # Codex OAuth wire shape (upstream): local persistent -> reasoning.effort = "disabled".
+        assert kwargs["reasoning"]["effort"] == "disabled"
         assert "<persistent_mode>" in blob and "The task deadline is" in blob
 
 
@@ -216,7 +228,8 @@ class TestApiRoute:
     def test_api_route_sends_the_experimental_block_and_clock(self):
         kw = self._kw("https://api.openai.com/v1", False)
         assert kw["model"] == "gpt-6.3-astra"
-        assert kw["reasoning"] == {"experimental": {"persistent": {"deadline": "24h"}}}
+        assert kw["reasoning"]["experimental"]["persistent"]["deadline"] == "24h"
+        assert "effort" not in kw["reasoning"]
         assert any(t.get("type") == "clock" for t in kw.get("tools") or [])
         import json
 
@@ -226,10 +239,13 @@ class TestApiRoute:
         import json
 
         kw = self._kw("https://chatgpt.com/backend-api/codex", True)
-        assert "reasoning" not in kw
+        assert kw["reasoning"]["effort"] == "disabled"
         assert "<persistent_mode>" in json.dumps(kw)
 
     def test_a_custom_relay_is_left_alone(self):
+        import json
+
         kw = self._kw("https://relay.example.com/v1", False)
         # neither mechanism: the mode is not claimed where the route cannot honour it
         assert "experimental" not in json.dumps(kw.get("reasoning") or {})
+        assert "<persistent_mode>" not in json.dumps(kw)

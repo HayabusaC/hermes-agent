@@ -58,7 +58,7 @@ import {
 import { INSTALL_STAMP } from './install-stamp'
 import { isLightPayload } from './light-remote-only'
 import { NativeAuthChangedError } from './native-access-token'
-import type { NativeTokenSet } from './native-oauth'
+import { type NativeTokenSet, parseStoredTokenSet } from './native-oauth'
 import type { NativeTokenStoreIo } from './native-token-store'
 import { CLOUD_AGENT_TOKEN_PROVIDER } from './portal-oauth'
 
@@ -585,6 +585,21 @@ const safeUrl = (url: unknown) => {
   }
 }
 
+function replaceUrlTokens(doc: TokensDoc, url: string, id: string | null, next: NativeTokenSet | null) {
+  delete doc.unbound[url]
+  delete doc.undecrypted[url]
+
+  if (id) {
+    delete doc.tokens[id]
+  }
+
+  if (next && id) {
+    doc.tokens[id] = { ...next, baseUrl: safeUrl(url)! }
+  } else if (next) {
+    doc.unbound[url] = next
+  }
+}
+
 function connectionIdForUrl(registry: ConnectionRegistry, baseUrl: string): null | string {
   const key = safeUrl(baseUrl)
 
@@ -604,13 +619,7 @@ export function decryptLegacyTokens(
   userData: string,
   decrypt: (secret: unknown) => string
 ): Record<string, LegacyTokenEntry> {
-  let legacy: Record<string, SecretEnvelope> = {}
-
-  try {
-    legacy = readDoc<Record<string, SecretEnvelope>>(path.join(userData, 'native-oauth-tokens.json')).doc || {}
-  } catch {
-    legacy = {}
-  }
+  const legacy = readDoc<Record<string, SecretEnvelope>>(path.join(userData, 'native-oauth-tokens.json')).doc || {}
 
   return Object.fromEntries(
     Object.entries(legacy).map(([baseUrl, secret]) => {
@@ -705,15 +714,14 @@ export function readLegacyUserDataRegistry(
   log?: (message: string) => void
 ): ConnectionRegistry {
   const file = path.join(userData, 'connections.json')
+  const read = readDoc<Record<string, unknown>>(file)
+
+  if (read.corrupt) {
+    log?.(`[connections] ${file} could not be parsed; it is left in place and imports nothing.`)
+  }
+
   let registry: ConnectionRegistry
-
   try {
-    const read = readDoc<Record<string, unknown>>(file)
-
-    if (read.corrupt) {
-      log?.(`[connections] ${file} could not be parsed; it is left in place and imports nothing.`)
-    }
-
     registry = read.doc || read.corrupt ? normalizeStoreRegistry(read.doc) : migrateV1ToRegistry(v1Config)
   } catch (error) {
     log?.(`[connections] ${(error as Error).message}; importing the v1 connection only.`)
@@ -731,7 +739,7 @@ export interface GatewayConnectionsStore {
   read(): ConnectionRegistry
   /** `read`, but a store that cannot be read throws instead of answering a local-only list. */
   readStrict(): ConnectionRegistry
-  write(registry: ConnectionRegistry): void
+  write(registry: ConnectionRegistry, editBase?: ConnectionRegistry, onCommitted?: () => void): void
   invalidate(): void
   /** A NativeTokenStoreIo over the tokens file, keyed by connection id (unbound URLs fall back). */
   nativeTokenIo(log?: (message: string) => void): NativeTokenStoreIo
@@ -896,18 +904,20 @@ export function createGatewayConnectionsStore(deps: GatewayConnectionsStoreDeps)
     }
   }
 
-  function write(registry: ConnectionRegistry): void {
-    const base = cache || read()
+  function write(registry: ConnectionRegistry, editBase?: ConnectionRegistry, onCommitted?: () => void): void {
+    const base = editBase ?? cache ?? read()
     const baseRevision = cacheRevision
     const plain = plainSecrets(registry, deps.decrypt).registry
 
     withStoreLockSync(file, stillOurs => {
       const { corrupt, doc } = readDoc<StoreDoc>(file)
       const disk = normalizeStoreRegistry(doc)
-      const moved = revisionOf(doc) !== baseRevision && base
+      const moved = editBase !== undefined || revisionOf(doc) !== baseRevision
       const next = moved ? rebaseRegistry(base, plain, disk) : normalizeStoreRegistry(plain)
 
       const stored = land(doc, corrupt, stillOurs, next)
+      // Cleanup can throw after the registry replacement already landed.
+      onCommitted?.()
       dropTokens(signedInIdsGone(disk, stored), disk, stored)
     })
   }
@@ -988,7 +998,58 @@ export function createGatewayConnectionsStore(deps: GatewayConnectionsStoreDeps)
       return out
     }
 
+    // Use the import lock order. Neither the watcher cache nor lastRead
+    // describes the sign-in that started a network round trip.
+    function commitRefresh(url: string, expected: NativeTokenSet | null, next: NativeTokenSet | null) {
+      return withStoreLockSync(file, registryOurs => withStoreLockSync(tokensFile, tokensOurs => {
+        const registry = readDoc<StoreDoc>(file).doc
+        const read = readDoc<TokensDoc>(tokensFile)
+
+        if (!Array.isArray(registry?.connections) || read.corrupt) {
+          throw new Error('Cannot verify the saved gateway sign-in')
+        }
+
+        const current = normalizeRegistry(registry)
+        const id = connectionIdForUrl(current, url)
+        const entry = current.connections.find(row => row.id === id)
+        const doc = emptyTokens(read.doc)
+        const bound = id && doc.tokens[id]
+        const usable = bound && boundSet(bound, entry)
+        let stored = usable || doc.unbound[url]
+
+        if (!stored && doc.undecrypted[url]) {
+          stored = JSON.parse(deps.decrypt(doc.undecrypted[url]))
+        }
+
+        if (
+          !sameJson(stored && parseStoredTokenSet(stored), expected && parseStoredTokenSet(expected)) ||
+          (next && !matchesMachine(next, entry))
+        ) {
+          throw new NativeAuthChangedError()
+        }
+
+        replaceUrlTokens(doc, url, id, next)
+        doc.revision += 1
+        const ownsBoth = () => registryOurs() && tokensOurs()
+
+        try {
+          replaceDoc(tokensFile, doc, false, ownsBoth)
+
+          return true
+        } catch (error) {
+          if (!ownsBoth()) {
+            throw error
+          }
+
+          log?.(`[native-oauth] failed to persist tokens: ${(error as Error).message}`)
+
+          return false
+        }
+      }))
+    }
+
     return {
+      commitRefresh,
       encrypt: plainSecretEnvelope,
       decrypt: secret =>
         (secret as SecretEnvelope)?.encoding === 'plain'
@@ -1013,36 +1074,30 @@ export function createGatewayConnectionsStore(deps: GatewayConnectionsStoreDeps)
             }
 
             const id = connectionIdForUrl(registry, url)
-            delete doc.unbound[url]
-            delete doc.undecrypted[url]
 
-            if (id) {
-              delete doc.tokens[id]
+            if (!wanted[url]) {
+              replaceUrlTokens(doc, url, id, null)
+              continue
             }
 
-            if (wanted[url]) {
-              // The Settings encryption toggle re-encodes through this io too: open it, never store it.
-              const plain =
-                wanted[url].encoding === 'plain' ? String(wanted[url].value || '') : deps.decrypt(wanted[url])
+            // The Settings encryption toggle re-encodes through this io too: open it, never store it.
+            const plain =
+              wanted[url].encoding === 'plain' ? String(wanted[url].value || '') : deps.decrypt(wanted[url])
+            const set = plain ? (JSON.parse(plain) as NativeTokenSet) : null
 
-              const set = plain ? (JSON.parse(plain) as NativeTokenSet) : null
+            if (set?.machinePassSource && set.machinePassSource !== 'portal') {
+              // Recheck under the token lock: a detach may have landed since the mint returned.
+              const current = normalizeRegistry(readDoc<StoreDoc>(file).doc).connections.find(c => c.id === id)
 
-              if (set?.machinePassSource && set.machinePassSource !== 'portal') {
-                // Recheck under the token lock: a detach may have landed since the mint returned.
-                const current = normalizeRegistry(readDoc<StoreDoc>(file).doc).connections.find(c => c.id === id)
-
-                if (!current || safeUrl(current.url) !== safeUrl(url) || !matchesMachine(set, current)) {
-                  throw new NativeAuthChangedError()
-                }
+              if (!current || safeUrl(current.url) !== safeUrl(url) || !matchesMachine(set, current)) {
+                throw new NativeAuthChangedError()
               }
+            }
 
-              if (!set) {
-                doc.undecrypted[url] = wanted[url]
-              } else if (id) {
-                doc.tokens[id] = { ...set, baseUrl: safeUrl(url)! }
-              } else {
-                doc.unbound[url] = set
-              }
+            replaceUrlTokens(doc, url, id, set)
+
+            if (!set) {
+              doc.undecrypted[url] = wanted[url]
             }
           }
 

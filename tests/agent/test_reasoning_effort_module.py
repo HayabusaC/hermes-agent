@@ -229,7 +229,8 @@ class TestAstraFamilyVocabulary:
         from agent.reasoning_effort import route_supported_efforts
 
         astra = route_supported_efforts("openai-codex", "gpt-6.3-astra", "codex_app_server")
-        assert astra[-1] == "ultra" and "max" in astra
+        # upstream appends persistent after ultra, so assert membership rather than position
+        assert "ultra" in astra and "max" in astra and "persistent" in astra
         assert "ultra" not in route_supported_efforts("openai-codex", "gpt-6.3-astra", "codex_responses")
         assert "ultra" not in route_supported_efforts("openai-codex", "gpt-5.5", "codex_app_server")
 

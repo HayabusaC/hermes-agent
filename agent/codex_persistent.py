@@ -78,12 +78,22 @@ def _save_cache(data: dict) -> None:
         logger.debug("persistent: could not persist the codex catalog cache", exc_info=True)
 
 
+#: ``epoch`` of the last fetch attempt; a failed/slow attempt is not retried on every request.
+_LAST_FETCH_ATTEMPT = 0.0
+_FETCH_RETRY_SECONDS = 300.0
+
+
 def refresh_catalog(*, timeout: float = 15.0) -> int:
     """Fetch every model entry from the account's Codex catalog into the disk cache.
 
     Returns the number of entries cached. Called lazily the first time persistent mode is asked
     for, never on the normal request path.
     """
+    global _LAST_FETCH_ATTEMPT
+    now = time.time()
+    if now - _LAST_FETCH_ATTEMPT < _FETCH_RETRY_SECONDS:
+        return 0
+    _LAST_FETCH_ATTEMPT = now
     try:
         import httpx
 
@@ -113,8 +123,13 @@ def refresh_catalog(*, timeout: float = 15.0) -> int:
     return 0
 
 
-def catalog_entry(model: Optional[str], *, fetch: bool = True) -> Optional[dict]:
-    """The model's catalog entry, from the disk cache (one lazy fetch when empty)."""
+def catalog_entry(model: Optional[str], *, fetch: bool = False) -> Optional[dict]:
+    """The model's catalog entry from the disk cache.
+
+    ``fetch`` is for the REQUEST path only: ``supports_persistent`` runs once per model while the
+    picker builds its list, so a cache miss there must return None immediately — a lazy network
+    fetch per model stalled the picker for minutes (declared 2026-12-18).
+    """
     bare = bare_model(model).strip().lower().rsplit("/", 1)[-1]
     if not bare:
         return None
@@ -238,7 +253,7 @@ def instructions_for(
     """
     if str(requested_effort or "").strip().lower() != PERSISTENT_LEVEL:
         return None
-    entry = catalog_entry(model)
+    entry = catalog_entry(model, fetch=True)
     if not entry or not supports_persistent(model):
         logger.warning("persistent: %s does not advertise the level; sending the request unchanged", model)
         return None

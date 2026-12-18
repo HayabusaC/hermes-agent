@@ -249,3 +249,21 @@ class TestApiRoute:
         # neither mechanism: the mode is not claimed where the route cannot honour it
         assert "experimental" not in json.dumps(kw.get("reasoning") or {})
         assert "<persistent_mode>" not in json.dumps(kw)
+
+
+class TestCacheOnlyLookup:
+    """`supports_persistent` runs once per model while the picker builds its list, so a cache miss
+    must never touch the network (2026-12-18: the picker stalled for minutes)."""
+
+    def test_cache_miss_does_not_fetch(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(cp, "refresh_catalog", lambda **kw: calls.append(1) or 0)
+        assert cp.catalog_entry("some-unknown-model") is None
+        assert cp.supports_persistent("some-unknown-model") is False
+        assert calls == []
+
+    def test_request_path_may_fetch_once(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(cp, "refresh_catalog", lambda **kw: calls.append(1) or 0)
+        assert cp.instructions_for("some-unknown-model", "s", requested_effort="persistent") is None
+        assert len(calls) == 1

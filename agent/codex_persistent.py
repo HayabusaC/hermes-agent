@@ -105,11 +105,15 @@ def refresh_catalog(*, timeout: float = 15.0) -> int:
         if not token:
             return 0
         headers = {"Authorization": f"Bearer {token}", **codex_account_headers(token)}
+        # Honour the ambient proxy (the gateway unit carries HTTP(S)_PROXY/ALL_PROXY); an explicit
+        # HERMES_CODEX_CATALOG_PROXY still wins. trust_env=False here made every fetch bypass the
+        # proxy and time out on a host where chatgpt.com is only reachable through it.
         proxy = os.environ.get("HERMES_CODEX_CATALOG_PROXY") or None
+        trust_env = proxy is None
         for url in _codex_catalog_urls(base):
             try:
                 kwargs = {"proxy": proxy} if proxy else {}
-                resp = httpx.get(url, headers=headers, timeout=timeout, trust_env=False, **kwargs)
+                resp = httpx.get(url, headers=headers, timeout=timeout, trust_env=trust_env, **kwargs)
             except Exception:
                 continue
             if resp.status_code != 200:

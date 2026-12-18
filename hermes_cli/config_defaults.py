@@ -798,7 +798,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
 
     "display": {
-        "compact": False, "sort_models": False,  # pickers list each provider's models alphabetically (off = catalog order)
+        "compact": False, "sort_models": False,  # pickers list each provider's models newest-first (off = catalog order)
         "personality": "",
         "resume_display": "full",
         # Recap tuning for /resume and startup resume.

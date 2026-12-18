@@ -26,25 +26,60 @@ logger = logging.getLogger("hermes_cli.model_switch")
 # where the cap only cut the bottom "Free tier" block and the Portal's appended recommendations.
 _UNCAPPED_PICKER_PROVIDERS: frozenset[str] = frozenset({"opencode-zen", "opencode-go", "nous", "openrouter"})
 
-_MODEL_ID_CHUNKS = re.compile(r"(\d+)")
+_VERSION_TOKEN = re.compile(r"^v?(\d+(?:\.\d+)?)([a-z]*)$")
+_VERSION_PARTS = 8
+# Eight-digit date stamps (claude-opus-4-20250514) are release snapshots, not version components.
+_DATE_STAMP_FLOOR = 19_000_101
 
 
-def natural_model_sort_key(model_id: Any) -> tuple:
-    """Title-case-insensitive, numeric-aware sort key for a model id.
+def _model_family_and_version(model_id: str) -> tuple[str, tuple[float, ...], float]:
+    """Split an id into ``(family, version parts, date stamp)``.
 
-    ``/v1/models`` returns ids in arbitrary order and a config ``models:`` mapping carries file
-    order — neither is a ranking — so picker rows are listed alphabetically. Digit runs compare
-    numerically (``gpt-9`` before ``gpt-10``).
+    ``claude-opus-5-5`` -> ``("claude-opus", (5.0, 5.0), 0.0)``; ``gpt-6.2-sol`` ->
+    ``("gpt", (6.2,), 0.0)``; ``claude-haiku-4-5-20251001`` -> ``("claude-haiku", (4.0, 5.0),
+    20251001.0)``. The version run is the separator-joined numeric tokens right after the family
+    stem and stops at the first non-version token (``-astra``, ``-flash``, ``4o``'s letter suffix),
+    so parameter/context/variant numbers (``32b``, ``900k``, ``1017``) never act as versions.
     """
     text = str(model_id or "").strip().lower()
-    return tuple(
-        (0, int(chunk), "") if chunk.isdigit() else (1, 0, chunk)
-        for chunk in _MODEL_ID_CHUNKS.split(text) if chunk
-    )
+    first_digit = re.search(r"\d", text)
+    if not first_digit:
+        return text, (), 0.0
+    family = text[:first_digit.start()].rstrip("-_ ./") or text
+    numbers: list[float] = []
+    stamp = 0.0
+    for token in re.split(r"[-_./]", text[first_digit.start():]):
+        if not token:
+            continue
+        match = _VERSION_TOKEN.match(token)
+        if not match:
+            break
+        number = float(match.group(1))
+        if number >= _DATE_STAMP_FLOOR:
+            stamp = max(stamp, number)
+        else:
+            numbers.append(number)
+        if match.group(2):  # trailing letters end the version run (4o, 5v, 32b)
+            break
+    return family, tuple(numbers[:_VERSION_PARTS]), stamp
+
+
+def recency_model_sort_key(model_id: Any) -> tuple:
+    """Newest-first sort key for a picker model list.
+
+    Families group together (alphabetically), higher versions lead inside a family (numeric, so
+    ``5-5`` > ``5`` > ``4-8`` and ``3.10`` > ``3.9``), and an undated id sorts before its dated
+    snapshots, newest snapshot first. ``/v1/models`` returns ids in arbitrary order and a config
+    ``models:`` mapping carries file order — neither is a ranking — so pickers normalise to this.
+    """
+    family, numbers, stamp = _model_family_and_version(model_id)
+    version = tuple(-n for n in numbers) + (0.0,) * (_VERSION_PARTS - len(numbers))
+    stamp_key = (0, 0.0) if stamp == 0.0 else (1, -stamp)
+    return family, version, stamp_key, str(model_id or "").strip().lower()
 
 
 def _picker_models_sort_enabled() -> bool:
-    """``display.sort_models`` (default off): list each provider's models alphabetically in the
+    """``display.sort_models`` (default off): list each provider's models newest-first in the
     pickers instead of the catalog's own order (curated rankings / live ``/v1/models`` order)."""
     try:
         from hermes_cli.config import load_config_readonly
@@ -56,7 +91,7 @@ def _picker_models_sort_enabled() -> bool:
 
 def sort_provider_row_models(rows: list) -> None:
     """Sort every row's ``models`` list in place when ``display.sort_models`` is on (see
-    :func:`natural_model_sort_key`)."""
+    :func:`recency_model_sort_key`)."""
     if not _picker_models_sort_enabled():
         return
     for row in rows:
@@ -64,7 +99,7 @@ def sort_provider_row_models(rows: list) -> None:
             continue
         models = row.get("models")
         if isinstance(models, list) and len(models) > 1:
-            row["models"] = sorted(models, key=natural_model_sort_key)
+            row["models"] = sorted(models, key=recency_model_sort_key)
 
 
 def _save_discovered_models_to_config(

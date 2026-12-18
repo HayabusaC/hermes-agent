@@ -641,3 +641,41 @@ def test_mirror_keeps_shell_or_literal_despite_revoked_fallback(calls, numbered_
     join()
     assert row(B, MIRROR)["windows"][0]["used_percent"] == pytest.approx(55)
     assert [key for _, key, _ in calls] == [B, B]
+
+
+def test_session_picker_without_live_agent_keeps_other_providers_wallet_usage(monkeypatch, tmp_path):
+    """A `session_id` with no resident agent (e.g. just after a gateway restart) must not blank
+    every provider's usage: the empty session route owns only the picker's current-provider row,
+    so 52ai's wallet balance still reaches the picker."""
+    from datetime import UTC, datetime
+
+    from agent import usage_sources
+    from hermes_cli import inventory
+
+    home = tmp_path / "profile"
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "config.yaml").write_text(json.dumps({"model": {"provider": "openrouter", "default": "openai/gpt-4o"}}))
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    wallet = object()
+    monkeypatch.setattr(usage_sources, "usage_source_for", lambda slug: wallet if slug == "52ai" else None)
+    snapshot = account_usage.AccountUsageSnapshot(
+        provider="52ai", source="test", fetched_at=datetime.now(UTC),
+        details=("Wallet ¥5.0817 CNY", "Today ¥0.0000 CNY · 0 req"))
+    monkeypatch.setattr(cache, "cached_account_usage", lambda slug, **_: snapshot if slug == "52ai" else None)
+    monkeypatch.setattr(cache, "last_known_account_usage", lambda *a, **k: None)
+    monkeypatch.setattr(cache, "refresh_account_usage_async", lambda slugs: [])
+    monkeypatch.setattr(cache, "refresh_account_usage_entries_async", lambda requests: [])
+
+    ctx = inventory.session_picker_context(None, session_requested=True, fallback_model="openai/gpt-4o")
+    assert ctx.session_route is not None and ctx.session_route.provider == ""
+
+    rows = [
+        {"slug": "52ai", "is_user_defined": True, "authenticated": True},
+        {"slug": "openrouter", "authenticated": True, "usage": {"windows": [{"used_percent": 1.0}]}},
+    ]
+    inventory._apply_usage(rows, context=ctx)
+
+    assert rows[0]["usage"] == {"windows": [], "details": ["Wallet ¥5.0817 CNY", "Today ¥0.0000 CNY · 0 req"]}
+    assert "usage" not in rows[1]  # the session-owned row never inherits an unproven route

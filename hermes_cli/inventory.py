@@ -401,7 +401,15 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
         if row.get("is_user_defined") and usage_source_for(slug) is None:
             continue
         route = context.session_route if context else None
-        if route and route.provider in ("", slug) and (not route.proven() or pooled_sizes.get(slug, 0) < 2):
+        # The session route owns exactly ONE row: the session's provider. An unproven route
+        # captured with no live agent (a `session_id` whose session is not resident — e.g. right
+        # after a gateway restart) carries an empty provider; matching that empty string against
+        # every slug wiped each provider's own wallet/quota chip from the picker. Fall back to
+        # the picker's current provider for that row only.
+        if route is not None and (
+            (route.provider or str(getattr(context, "current_provider", "") or "").strip().lower()) == slug
+            and (not route.proven() or pooled_sizes.get(slug, 0) < 2)
+        ):
             _session_usage(row, route, entry_requests)
             continue
         if row.get("authenticated") is False:

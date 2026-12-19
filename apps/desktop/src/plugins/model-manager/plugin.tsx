@@ -17,6 +17,11 @@ import {
   PALETTE_AREA,
   type RouteContribution,
   ROUTES_AREA,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Separator,
   type SidebarNavContribution,
   SIDEBAR_NAV_AREA,
@@ -123,20 +128,21 @@ function ServiceRoleEditor({
 }) {
   const [provider, setProvider] = useState(role.provider || '')
   const [model, setModel] = useState(role.model || '')
-  const opts = providers && providers.length ? providers : [role.provider || '']
+  const opts = (providers && providers.length ? providers : [role.provider || '']).filter(Boolean)
   return (
     <div className="flex flex-wrap items-center gap-1 pl-2">
-      <select
-        className="h-6 rounded border border-(--ui-stroke-secondary) bg-transparent px-1 text-[0.6875rem]"
-        onChange={e => setProvider(e.target.value)}
-        value={provider}
-      >
-        {opts.map(p => (
-          <option key={p} value={p}>
-            {p || '—'}
-          </option>
-        ))}
-      </select>
+      <Select onValueChange={setProvider} value={provider}>
+        <SelectTrigger className="h-6 rounded rounded-md px-1 text-[0.6875rem]">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {opts.map(p => (
+            <SelectItem key={p} value={p}>
+              {p}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <input
         className="h-6 w-44 rounded border border-(--ui-stroke-secondary) bg-transparent px-1 text-[0.6875rem]"
         onChange={e => setModel(e.target.value)}
@@ -337,18 +343,19 @@ function Board() {
                 {KIND_LABEL[k] || k}
               </button>
             ))}
-            <select
-              className="h-6 rounded border border-(--ui-stroke-secondary) bg-transparent px-1 text-[0.6875rem]"
-              onChange={e => setProvider(e.target.value)}
-              value={provider}
-            >
-              <option value="all">全部 provider</option>
-              {providers.map(p => (
-                <option key={p.slug} value={p.slug}>
-                  {p.name || p.slug} ({p.count})
-                </option>
-              ))}
-            </select>
+            <Select onValueChange={setProvider} value={provider}>
+              <SelectTrigger className="h-6 rounded-md text-[0.6875rem]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部 provider</SelectItem>
+                {providers.map(p => (
+                  <SelectItem key={p.slug} value={p.slug}>
+                    {p.name || p.slug} ({p.count})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <input
               className="h-6 w-40 rounded border border-(--ui-stroke-secondary) bg-transparent px-1.5 text-[0.6875rem]"
               onChange={e => setQ(e.target.value)}

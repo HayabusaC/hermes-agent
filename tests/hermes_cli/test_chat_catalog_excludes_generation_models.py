@@ -43,6 +43,38 @@ def test_live_catalog_drops_capability_typed_and_name_shaped_generation_models()
         ]
 
 
+def test_non_chat_capability_ids_are_dropped_from_chat_catalogs():
+    from hermes_cli.chat_catalog import is_known_non_chat_model, without_generation_models
+
+    ids = [
+        "qwen3.7-plus",
+        "qwen-vl-max",
+        "hepai/bge-m3-hybrid",
+        "hepai/bge-m3:latest",
+        "hepai/bge-reranker-v2-m3",
+        "hepai/mineru2",
+        "hepai/mineru2-pro",
+        "openai/gpt-4o-mini-tts",
+        "openai/whisper-1",
+        "openai/text-embedding-3-large",
+        "acme/text-to-speech",
+    ]
+    assert without_generation_models(ids) == ["qwen3.7-plus", "qwen-vl-max"]
+    assert is_known_non_chat_model("hepai/bge-m3-hybrid")
+    assert not is_known_non_chat_model("anthropic/claude-haiku-5-5")
+
+
+def test_structured_non_chat_types_are_dropped():
+    from hermes_cli.chat_catalog import chat_catalog_ids
+
+    items = [
+        {"id": "vec-1", "capabilities": {"type": "embedding"}},
+        {"id": "rerank-1", "type": "rerank"},
+        {"id": "chat-1", "capabilities": {"type": "chat"}},
+    ]
+    assert chat_catalog_ids(items) == ["chat-1"]
+
+
 def test_shared_chat_catalog_drops_cached_generation_ids():
     """A warm picker cache is the list model.options serves. Generation ids must not survive it."""
     from hermes_cli.models import cached_provider_model_ids

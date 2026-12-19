@@ -37,6 +37,21 @@ _GENERATION_ID_RE = re.compile(
     r")(?=$|[/_.-])"
 )
 
+# Separator-qualified non-chat capability tokens (embeddings, rerank, speech,
+# OCR/document workers, search). Vision / VL / audio-preview chat ids stay.
+_NON_CHAT_ID_RE = re.compile(
+    r"(?i)(?:^|[/_.:-])(?:"
+    r"embedding(?:s)?|embed|bge|rerank(?:er)?|tts|text[-_.]to[-_.]speech|whisper|"
+    r"transcrib(?:e|es|ing|tion)?|ocr|mineru\d*|nougat|segment[-_.]anything|web[-_.]search"
+    r")(?=$|[/_.:-])"
+)
+
+_NON_CHAT_TYPES = _GENERATION_TYPES | frozenset({
+    "embedding", "embeddings", "embed", "rerank", "reranker",
+    "tts", "text-to-speech", "speech", "stt", "transcription", "transcribe",
+    "ocr", "document", "search",
+})
+
 # Ids a live catalog item already proved are generation-only, even when the
 # id itself has no generation token. Process-local: the proof came from this
 # process's catalog parse.
@@ -52,6 +67,12 @@ def note_generation_model(model_id: Any) -> None:
 def model_id_is_generation(model_id: Any) -> bool:
     """Whether *model_id* names an image/video generation surface."""
     return bool(_GENERATION_ID_RE.search(str(model_id or "").strip()))
+
+
+def model_id_is_non_chat(model_id: Any) -> bool:
+    """Whether *model_id* names a generation or other non-chat capability surface."""
+    text = str(model_id or "").strip()
+    return bool(_GENERATION_ID_RE.search(text) or _NON_CHAT_ID_RE.search(text))
 
 
 def _tag_list_is_generation(tags: Any) -> bool:
@@ -76,12 +97,12 @@ def catalog_item_is_generation(item: Any) -> bool:
     capabilities = item.get("capabilities")
     if isinstance(capabilities, dict):
         model_type = str(capabilities.get("type") or "").strip().lower()
-        if model_type in _GENERATION_TYPES:
+        if model_type in _NON_CHAT_TYPES:
             return True
         if _tag_list_is_generation(capabilities.get("tags")):
             return True
     top_type = item.get("type")
-    if isinstance(top_type, str) and top_type.strip().lower() in _GENERATION_TYPES:
+    if isinstance(top_type, str) and top_type.strip().lower() in _NON_CHAT_TYPES:
         return True
     if _tag_list_is_generation(item.get("tags")):
         return True
@@ -106,7 +127,7 @@ def note_catalog_item(item: Any) -> bool:
 def is_known_non_chat_model(model_id: Any) -> bool:
     """True when the id's name shape, or a catalog item already parsed, says it is not chat."""
     mid = str(model_id or "").strip()
-    return model_id_is_generation(mid) or mid.lower() in _seen_generation_ids
+    return model_id_is_non_chat(mid) or mid.lower() in _seen_generation_ids
 
 
 def without_generation_models(models):

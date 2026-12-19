@@ -33,7 +33,7 @@ import { useMemo, useState } from 'react'
 
 const QK = ['model-manager', 'overview'] as const
 
-const KIND_ORDER = ['all', 'chat', 'vision', 'reasoning', 'image', 'video', 'embedding', 'rerank', 'tts', 'stt', 'ocr'] as const
+const KIND_ORDER = ['all', 'chat', 'vision', 'reasoning', 'image', 'video', 'audio', 'embedding', 'rerank', 'tts', 'stt', 'ocr', 'moderation', 'search'] as const
 const KIND_LABEL: Record<string, string> = {
   all: '全部',
   chat: 'Chat',
@@ -45,7 +45,11 @@ const KIND_LABEL: Record<string, string> = {
   rerank: 'Rerank',
   tts: 'TTS',
   stt: 'STT',
-  ocr: 'OCR'
+  ocr: 'OCR',
+  audio: 'Audio',
+  moderation: 'Moderation',
+  search: 'Search',
+  computer: 'Computer'
 }
 const GROUP_TITLE: Record<string, string> = { main: '主模型', auxiliary: '辅助 Auxiliary', media: '语音 / 图像' }
 

@@ -315,15 +315,20 @@ def _no_paid_access_message(
         ("subscription", access.subscription_credits_remaining),
         ("purchased", access.purchased_credits_remaining),
     )
-    parts = [f"{label} ${amount:.2f}" for label, amount in labelled if amount is not None]
+    from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+    def _cny(amount: float) -> str:
+        return f"{CURRENCY_MARK}{amount * USD_TO_CNY:.2f}"
+
+    parts = [f"{label} {_cny(amount)}" for label, amount in labelled if amount is not None]
     credit_detail = f" ({', '.join(parts)})" if parts else ""
     if access.member_spend_cap_exceeded:
         cap, spent = access.member_spend_cap_usd, access.member_spend_usd
         cap_detail = ""
         if cap is not None and spent is not None:
-            cap_detail = f" Your organisation's per-member spend cap is ${cap:.2f} and you've spent ${spent:.2f} of it."
+            cap_detail = f" Your organisation's per-member spend cap is {_cny(cap)} and you've spent {_cny(spent)} of it."
         elif cap is not None:
-            cap_detail = f" Your organisation's per-member spend cap is ${cap:.2f}."
+            cap_detail = f" Your organisation's per-member spend cap is {_cny(cap)}."
         return (
             f"Your Nous Portal access is paused because you've exceeded the per-member spend cap set by "
             f"your organisation.{cap_detail}{credit_detail} Ask your organisation admin to raise the "

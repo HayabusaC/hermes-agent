@@ -548,7 +548,9 @@ def _fetch_codex_account_usage_impl(
         details.append(f"You have {count} reset{_plural(count)} banked - use /usage reset to activate")
     credits, balance = payload.get("credits") or {}, (payload.get("credits") or {}).get("balance")
     if credits.get("has_credits") and _is_num(balance):
-        details.append(f"Credits balance: ${float(balance):.2f}")
+        from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+        details.append(f"Credits balance: {CURRENCY_MARK}{float(balance) * USD_TO_CNY:.2f}")
     elif credits.get("has_credits") and credits.get("unlimited"):
         details.append("Credits balance: unlimited")
     return _snapshot("openai-codex", "usage_api", windows, details, plan=_title_case_slug(payload.get("plan_type")),
@@ -823,22 +825,27 @@ def _fetch_openrouter_account_usage(base_url: Optional[str], api_key: Optional[s
             key_data = {}
         except (httpx.RequestError, ValueError, AttributeError):
             key_data = {}
+    from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+    def _cny(value: float) -> str:
+        return f"{CURRENCY_MARK}{float(value) * USD_TO_CNY:.2f}"
+
     balance = float(credits.get("total_credits") or 0.0) - float(credits.get("total_usage") or 0.0)
-    details = [f"Credits balance: ${max(0.0, balance):.2f}"]
+    details = [f"Credits balance: {_cny(max(0.0, balance))}"]
     windows: list[AccountUsageWindow] = []
     limit, limit_remaining, usage = key_data.get("limit"), key_data.get("limit_remaining"), key_data.get("usage")
     limit_reset = str(key_data.get("limit_reset") or "").strip()
     if _is_num(limit) and float(limit) > 0 and _is_num(limit_remaining) and 0 <= float(limit_remaining) <= float(limit):
         limit_value, remaining_value = float(limit), float(limit_remaining)
-        detail_parts = [f"${remaining_value:.2f} of ${limit_value:.2f} remaining", *([f"resets {limit_reset}"] if limit_reset else [])]
+        detail_parts = [f"{_cny(remaining_value)} of {_cny(limit_value)} remaining", *([f"resets {limit_reset}"] if limit_reset else [])]
         windows.append(AccountUsageWindow(label="API key quota", used_percent=((limit_value - remaining_value) / limit_value) * 100,
                                           detail=" • ".join(detail_parts)))
     if _is_num(usage):
-        usage_parts = [f"API key usage: ${float(usage):.2f} total"]
+        usage_parts = [f"API key usage: {_cny(float(usage))} total"]
         for key, label in (("usage_daily", "today"), ("usage_weekly", "this week"), ("usage_monthly", "this month")):
             value = key_data.get(key)
             if _is_num(value) and float(value) > 0:
-                usage_parts.append(f"${float(value):.2f} {label}")
+                usage_parts.append(f"{_cny(float(value))} {label}")
         details.append(" • ".join(usage_parts))
     from agent.account_usage_cache import _token_identity
 

@@ -126,10 +126,10 @@ describe('hotnessBucket + peakHotness', () => {
 describe('fmtCost + fmtTokens', () => {
   it('fmtCost handles ranges', () => {
     expect(fmtCost(0)).toBe('')
-    expect(fmtCost(0.001)).toBe('<$0.01')
-    expect(fmtCost(0.42)).toBe('$0.42')
-    expect(fmtCost(1.23)).toBe('$1.23')
-    expect(fmtCost(12.5)).toBe('$12.5')
+    expect(fmtCost(0.001)).toBe('<¥0.01')
+    expect(fmtCost(0.42)).toBe('¥2.94')
+    expect(fmtCost(1.23)).toBe('¥8.61')
+    expect(fmtCost(12.5)).toBe('¥87.5')
   })
 
   it('fmtTokens handles ranges', () => {

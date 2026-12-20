@@ -265,7 +265,9 @@ class CLIBillingMixin:
             if usage.status == "free":
                 tail.append(f"  {_d(t('cli.billing.free_models_only_hint'))}")
             elif usage.status == "low":
-                _amt = f"${usage.total_spendable_usd:,.2f}" if usage.total_spendable_usd is not None else t("cli.billing.under_five")
+                from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+                _amt = f"{CURRENCY_MARK}{usage.total_spendable_usd * USD_TO_CNY:,.2f}" if usage.total_spendable_usd is not None else t("cli.billing.under_five")
                 tail.append(f"  {t('cli.billing.low_balance_usage', amount=_amt)}")
             # All via _cprint like the Plan line: print()/_cprint() flush to different buffers under
             # patch_stdout. "Total spendable" alone does not count as printed (legacy lines still follow).
@@ -360,7 +362,9 @@ class CLIBillingMixin:
         if is_free:
             self._dim(t("cli.subscription.paid_models_need_subscription"))
         elif u_status == "low":
-            _amt = f"${_spend:,.2f}" if _spend is not None else t("cli.billing.under_five")
+            from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+            _amt = f"{CURRENCY_MARK}{_spend * USD_TO_CNY:,.2f}" if _spend is not None else t("cli.billing.under_five")
             _cprint(f"  {t('cli.subscription.low_balance', amount=_amt)}")
         self._print_org_line(state)
         print(f"  {_RULE}")
@@ -516,7 +520,9 @@ class CLIBillingMixin:
         _tag = t("cli.subscription.tag_charged_now") if effect == "charge_now" else t("cli.subscription.tag_scheduled_not_today")
         _cprint(f"  {_b(t('cli.subscription.confirm_plan_change'))}  {_d(_tag)}")
         if effect == "charge_now":
-            _amt = f"${p.amount_due_now_cents / 100:.2f}" if p.amount_due_now_cents is not None else None
+            from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+            _amt = f"{CURRENCY_MARK}{p.amount_due_now_cents / 100 * USD_TO_CNY:.2f}" if p.amount_due_now_cents is not None else None
             _charged = t("cli.subscription.charged_amount_now", amount=_amt) if _amt else t("cli.subscription.charged_prorated_now")
             _cprint(f"  {t('cli.subscription.upgrade_will_be_charged', plan=target, charged=_charged)}")
             # Best-effort: name the exact card, but only when the resolver rung matches what a

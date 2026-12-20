@@ -34,8 +34,10 @@ def _finite(value: Any) -> Optional[float]:
 
 
 def _fmt_usd(value: Optional[float]) -> str:
-    """``$X,XXX.YY`` for display. ``None`` -> ``$0.00`` (callers gate on presence)."""
-    return f"${(value or 0.0):,.2f}"
+    """CNY display ``¥X,XXX.YY`` (USD × 7). ``None`` -> ``¥0.00``."""
+    from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+    return f"{CURRENCY_MARK}{(value or 0.0) * USD_TO_CNY:,.2f}"
 
 
 def nous_logged_in() -> bool:

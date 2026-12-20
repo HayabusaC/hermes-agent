@@ -9,6 +9,7 @@ import { DisclosureCaret } from '@/components/ui/disclosure-caret'
 import { RowButton } from '@/components/ui/row-button'
 import { Tip } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { cnyFromUsd } from '@/lib/cost-display'
 import { $sidebarRowMeta } from '@/store/layout'
 import type { TileDock } from '@/store/session-states'
 
@@ -272,7 +273,7 @@ export function SidebarGroupRow({
     totals && rowMeta.includes('tokens') && totals.tokens > 0 ? compactNumber(totals.tokens) : null,
     // Sub-cent spend rounds to "$0.00", which reads as a bug rather than as a
     // cheap group — below a cent the header says nothing at all.
-    totals && rowMeta.includes('cost') && totals.costUsd >= 0.01 ? `$${totals.costUsd.toFixed(2)}` : null
+    totals && rowMeta.includes('cost') && totals.costUsd >= 0.01 ? cnyFromUsd(totals.costUsd) : null
   ].filter(Boolean) as string[]
 
   return (

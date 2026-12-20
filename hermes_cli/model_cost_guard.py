@@ -35,7 +35,11 @@ def _to_decimal(value: object) -> Optional[Decimal]:
 
 
 def _format_money(value: Optional[Decimal]) -> str:
-    return "unknown" if value is None else f"${value:.2f}/M"
+    if value is None:
+        return "unknown"
+    from agent.currency import CURRENCY_MARK, cny_from_usd
+
+    return f"{CURRENCY_MARK}{(cny_from_usd(value) or Decimal(0)):.2f}/M"
 
 
 def _pricing_from_model_info(
@@ -121,7 +125,7 @@ def expensive_model_warning(
         f"{model} has known pricing above Hermes' safety threshold.",
         f"Input tokens: {_format_money(input_cost)}",
         f"Output tokens: {_format_money(output_cost)}",
-        "Threshold: more than $20/M input tokens or more than $100/M output tokens."]
+        "Threshold: more than ¥140/M input tokens or more than ¥700/M output tokens."]
     if source:
         lines.append(f"Pricing source: {source}.")
     if is_known_gpt55_pro_confusion:

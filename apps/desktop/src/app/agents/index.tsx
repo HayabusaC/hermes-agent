@@ -10,6 +10,7 @@ import { FadeText } from '@/components/ui/fade-text'
 import { GlyphSpinner } from '@/components/ui/glyph-spinner'
 import { type Translations, useI18n } from '@/i18n'
 import { AlertCircle, CheckCircle2 } from '@/lib/icons'
+import { cnyFromUsd } from '@/lib/cost-display'
 import { useEnterAnimation } from '@/lib/use-enter-animation'
 import { cn } from '@/lib/utils'
 import { $activeSessionId } from '@/store/session'
@@ -256,7 +257,7 @@ function SubagentTree({ tree }: { tree: SubagentNode[] }) {
     tools > 0 ? t.agents.toolsCount(tools) : '',
     files > 0 ? t.agents.filesCount(files) : '',
     tokens > 0 ? fmtTokens(tokens, t.agents) : '',
-    cost > 0 ? `$${cost.toFixed(2)}` : ''
+    cost > 0 ? cnyFromUsd(cost) : ''
   ].filter(Boolean)
 
   return (

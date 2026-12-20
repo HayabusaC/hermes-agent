@@ -33,7 +33,9 @@ _WINDOW_PAUSED_OTHER_LINE = "Status: included usage paused. See Billing in the P
 
 
 def _fmt_usd(d: float) -> str:
-    return f"${d:,.2f}"
+    from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+    return f"{CURRENCY_MARK}{d * USD_TO_CNY:,.2f}"
 
 
 def _is_finite_num(v: Any) -> TypeGuard[float]:
@@ -356,7 +358,7 @@ def _snapshot_from_credits_state(state) -> Optional[AccountUsageSnapshot]:
             )
             details.extend(window_lines)
             if getattr(state, "purchased_usd", None):
-                details.append(f"Top-up credits: ${state.purchased_usd}")
+                details.append(f"Top-up credits: {_fmt_usd(state.purchased_usd)}")
             if getattr(state, "paid_access", True) is False and not window_lines:
                 details.append(_DEPLETED_LINE)
             return _nous_snapshot(windows, details, ["(dev fixture — HERMES_DEV_CREDITS_FIXTURE)"], source="dev-fixture",
@@ -367,12 +369,12 @@ def _snapshot_from_credits_state(state) -> Optional[AccountUsageSnapshot]:
         if isinstance(uf, (int, float)) and math.isfinite(uf):
             windows.append(AccountUsageWindow(
                 label="Subscription", used_percent=max(0.0, min(100.0, uf * 100.0)),
-                detail=f"${sub_usd} of ${cap_usd} left" if sub_usd and cap_usd else None,
+                detail=f"{_fmt_usd(sub_usd)} of {_fmt_usd(cap_usd)} left" if sub_usd and cap_usd else None,
             ))
         for value, label in ((sub_usd, "Subscription credits"), (getattr(state, "purchased_usd", None), "Top-up credits"),
                              (getattr(state, "remaining_usd", None), "Total usable")):
             if value:
-                details.append(f"{label}: ${value}")
+                details.append(f"{label}: {_fmt_usd(value)}")
         if getattr(state, "paid_access", True) is False:
             details.append(_DEPLETED_LINE)
         return _nous_snapshot(windows, details, ["(dev fixture — HERMES_DEV_CREDITS_FIXTURE)"], source="dev-fixture")

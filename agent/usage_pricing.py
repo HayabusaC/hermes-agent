@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any, Dict, Literal, Optional
 
 from agent.model_metadata import fetch_endpoint_model_metadata, fetch_model_metadata, strip_codex_context_variant_suffix
+from agent.currency import CURRENCY_MARK, cny_from_usd
 from agent.reasoning_effort import GPT62_MODEL_IDS
 from utils import base_url_host_matches, base_url_hostname, base_url_origin
 
@@ -38,23 +39,16 @@ _INCLUDED_NOTE = "subscription-included; no provider invoice for usage"
 
 
 def format_cost_label(amount: Decimal) -> str:
-    """Cost display label: zero → "$0.00"; sub-cent → "~$0.0046" (4 dp, or
-    "~$<0.0001" when it rounds to 0.0000 so the label never reads as zero);
-    else "~$1.23". Shared by per-response labels and insights cost buckets.
-
-    This fixes #79220 where sub-cent per-turn costs on cheap models (DeepSeek, etc.) rendered as "$0.00"
-    despite amount_usd carrying full Decimal precision.
-    """
-    if amount == _ZERO:
-        return "$0.00"
-    if amount < _SUBCENT_THRESHOLD:
-        label = f"~${amount:.4f}"
-        # Compare the rendered label: a naive `< 0.00005` threshold misses
-        # the exact boundary under ROUND_HALF_EVEN.
-        # A positive amount that rounds to 0.0000 at 4 dp would render "~$0.0000" — a zero-looking label,
-        # the exact #79220 dishonesty.
-        return label if label != "~$0.0000" else "~$<0.0001"
-    return f"~${amount:.2f}"
+    """Cost display label in CNY (USD × 7): zero → "¥0.00"; sub-cent → "~¥0.0046"
+    (4 dp, or "~¥<0.0001" when it rounds to 0.0000); else "~¥1.23". Shared by
+    per-response labels and insights cost buckets."""
+    cny = cny_from_usd(amount) or _ZERO
+    if cny <= _ZERO:
+        return f"{CURRENCY_MARK}0.00"
+    if cny < _SUBCENT_THRESHOLD:
+        label = f"~{CURRENCY_MARK}{cny:.4f}"
+        return label if label != f"~{CURRENCY_MARK}0.0000" else f"~{CURRENCY_MARK}<0.0001"
+    return f"~{CURRENCY_MARK}{cny:.2f}"
 
 CostStatus = Literal["actual", "estimated", "included", "unknown"]
 CostSource = Literal[

@@ -485,9 +485,12 @@ def evaluate_credits_notices(state: CreditsState, latch: dict, *, model_is_free:
             # Absolute dollars used (a bare "N%" is only meaningful against a Nous cap): cap − remaining,
             # clamped [0, cap]; "$?" if a producer set the limit without its *_usd. Re-emits on band change only.
             level = current_band[1]
+            from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
             lim = state.subscription_limit_micros or 0
-            used_usd = f"{max(0, min(lim, lim - state.subscription_micros)) / 1_000_000:.2f}" if lim else "?"
-            text = f"{'⚠' if level == 'warn' else '•'} You've used ${used_usd} of your ${state.subscription_limit_usd or '?'} cap"
+            used_usd = f"{float(max(0, min(lim, lim - state.subscription_micros))) / 1_000_000 * USD_TO_CNY:.2f}" if lim else "?"
+            cap_cny = f"{float(state.subscription_limit_usd) * USD_TO_CNY:g}" if state.subscription_limit_usd else "?"
+            text = f"{'⚠' if level == 'warn' else '•'} You've used {CURRENCY_MARK}{used_usd} of your {CURRENCY_MARK}{cap_cny} cap"
             to_show.append(_sticky_notice(text, level, CREDITS_USAGE_KEY))
             active.add(CREDITS_USAGE_KEY)
         latch["usage_band"] = target_band
@@ -500,7 +503,11 @@ def evaluate_credits_notices(state: CreditsState, latch: dict, *, model_is_free:
         state.denominator_kind == "subscription_cap" and uf is not None and uf >= 1.0 and state.purchased_micros > 0
     )
     if grant_cond and "credits.grant_spent" not in active and latch.get("seen_grant_unspent", False):
-        to_show.append(_sticky_notice(f"• Grant spent · ${state.purchased_usd} top-up left", "info", "credits.grant_spent"))
+        from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+        to_show.append(_sticky_notice(
+            f"• Grant spent · {CURRENCY_MARK}{float(state.purchased_usd) * USD_TO_CNY:.2f} top-up left",
+            "info", "credits.grant_spent"))
         active.add("credits.grant_spent")
         latch["seen_grant_unspent"] = False
     elif "credits.grant_spent" in active and not grant_cond:

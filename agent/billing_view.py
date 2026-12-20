@@ -33,18 +33,17 @@ def parse_money(value: Any) -> Optional[Decimal]:
 
 
 def format_money(value: Optional[Decimal], *, grouped: bool = False) -> str:
-    """``$X`` for whole dollars, ``$X.YY`` (exactly 2dp) otherwise; ``None`` -> ``—``.
-
-    ``grouped=True`` adds thousands separators (mirrors the TUI's ``toLocaleString('en-US')``
-    on plan-catalog rows); the default is intentionally ungrouped across the other surfaces.
-    """
+    """``¥X`` for whole CNY, ``¥X.YY`` (exactly 2dp) otherwise; USD values × 7; ``None`` -> ``—``."""
     if value is None:
         return "—"
+    from agent.currency import CURRENCY_MARK, USD_TO_CNY
+
+    cny = value * Decimal(str(USD_TO_CNY))
     spec = ",f" if grouped else "f"
-    if value == value.to_integral_value():
+    if cny == cny.to_integral_value():
         # format(..., "f") avoids 1E+3 for 1000.
-        return f"${format(value.to_integral_value(), spec)}"
-    return f"${format(value.quantize(Decimal('0.01')), spec)}"
+        return f"{CURRENCY_MARK}{format(cny.to_integral_value(), spec)}"
+    return f"{CURRENCY_MARK}{format(cny.quantize(Decimal('0.01')), spec)}"
 
 
 def _optional_str(raw: dict, key: str) -> Optional[str]:

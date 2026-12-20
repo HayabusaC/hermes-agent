@@ -933,9 +933,9 @@ class PromptCacheWarmer:
                 )
             logger.info(
                 "%sprompt cache refresh sent (#%d): cache_read=%d write=%d cost=%s "
-                "expected_savings=$%.3f warm_until(before)=%s", self._prefix(), run.warm_count,
+                "expected_savings=¥%.3f warm_until(before)=%s", self._prefix(), run.warm_count,
                 canonical.cache_read_tokens, canonical.cache_write_tokens,
-                f"${amount:.4f}" if amount is not None else "?", decision.expected_savings,
+                f"¥{float(amount) * 7:.4f}" if amount is not None else "?", decision.expected_savings * 7,
                 time.strftime("%H:%M:%S", time.localtime(run.deadline_at)),
             )
         except Exception:  # health: allow BLE001 -- unaccounted means stop warming; logged
@@ -945,7 +945,7 @@ class PromptCacheWarmer:
         # block, so only a reply that wrote more than it read (or read nothing) is a miss.
         if canonical.cache_read_tokens <= 0 or canonical.cache_write_tokens > canonical.cache_read_tokens:
             return (f"cache refresh missed (read={canonical.cache_read_tokens}, "
-                    f"write={canonical.cache_write_tokens}, cost={f'${amount:.4f}' if amount is not None else '?'})")
+                    f"write={canonical.cache_write_tokens}, cost={f'¥{float(amount) * 7:.4f}' if amount is not None else '?'})")
         if amount is None:
             return "cache refresh cost unavailable"
         return None

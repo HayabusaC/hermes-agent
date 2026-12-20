@@ -270,21 +270,22 @@ export function formatSummary(totals: SubagentAggregate): string {
   return pieces.join(' · ')
 }
 
-/** Compact dollar amount: `$0.02`, `$1.34`, `$12.4` — never > 5 chars beyond the `$`. */
+/** Compact CNY amount (USD × 7): `¥0.14`, `¥8.61`, `¥87.5`. */
 export function fmtCost(usd: number): string {
   if (!Number.isFinite(usd) || usd <= 0) {
     return ''
   }
 
-  if (usd < 0.01) {
-    return '<$0.01'
+  const cny = usd * 7
+  if (cny < 0.01) {
+    return '<¥0.01'
   }
 
-  if (usd < 10) {
-    return `$${usd.toFixed(2)}`
+  if (cny < 10) {
+    return `¥${cny.toFixed(2)}`
   }
 
-  return `$${usd.toFixed(1)}`
+  return `¥${cny.toFixed(1)}`
 }
 
 /** Compact token count: `12k`, `1.2k`, `542`. */

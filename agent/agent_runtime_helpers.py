@@ -1427,7 +1427,7 @@ def _provider_supplied_client(agent, client_kwargs: dict) -> Any | None:
     if profile is None:
         return None
     try:
-        return profile.create_client(**client_kwargs)
+        return profile.build_client(agent, client_kwargs)
     except Exception:
         if getattr(profile, "auth_type", "") == "external_process" or getattr(profile, "strict_client", False):
             raise

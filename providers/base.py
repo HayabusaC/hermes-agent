@@ -691,6 +691,22 @@ class ProviderProfile:
             return ACPClient(**client_kwargs)
         return None
 
+    def build_client(self, agent: Any, client_kwargs: dict[str, Any]) -> Any | None:
+        """Create this profile's client, handing it ``agent`` when ``create_client`` takes one.
+
+        A client that reports its own progress through the agent's callbacks (an ACP provider
+        drawing native tool rows) opts in by naming an ``agent`` parameter; every other profile
+        is called with the unchanged ``client_kwargs``.
+        """
+        import inspect
+
+        create = self.create_client
+        try:
+            accepts_agent = "agent" in inspect.signature(create).parameters
+        except (TypeError, ValueError):
+            accepts_agent = False
+        return create(agent=agent, **client_kwargs) if accepts_agent else create(**client_kwargs)
+
     def setup_status(self, **kwargs: Any) -> dict[str, Any] | None:
         """External-process providers: ``{available, logged_in, plan, detail, login_command}`` from the
         CLI itself so setup can gate on login. ``None`` = nothing to report beyond executable presence."""

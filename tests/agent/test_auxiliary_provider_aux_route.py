@@ -54,3 +54,23 @@ def test_auto_sentinel_never_consults_profiles(monkeypatch):
     monkeypatch.setattr("providers.get_provider_profile", lambda _name: pytest.fail("profile must not be read"))
     assert ac._provider_aux_route("auto") is None
     assert ac._provider_aux_route("") is None
+
+
+def test_task_specific_route_applies_only_to_its_task(monkeypatch):
+    profile = SimpleNamespace(
+        aux_route=None, aux_routes={"approval": {"provider": "52ai", "model": "codex-auto-review"}},
+    )
+    monkeypatch.setattr("providers.get_provider_profile", lambda _name: profile)
+    assert ac._provider_aux_route("52ai", "approval") == ("52ai", "codex-auto-review")
+    assert ac._provider_aux_route("52ai", "title_generation") is None
+
+
+def test_named_custom_provider_config_aux_routes(monkeypatch):
+    monkeypatch.setattr(
+        "providers.get_provider_profile", lambda _name: SimpleNamespace(aux_route=None, aux_routes=None),
+    )
+    cfg = {"providers": {"52ai": {"aux_routes": {"approval": {"provider": "52ai", "model": "codex-auto-review"}}}}}
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: cfg)
+    assert ac._provider_aux_route("52ai", "approval") == ("52ai", "codex-auto-review")
+    assert ac._provider_aux_route("custom:52ai", "approval") == ("52ai", "codex-auto-review")
+    assert ac._provider_aux_route("52ai", "vision") is None

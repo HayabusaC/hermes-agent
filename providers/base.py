@@ -278,6 +278,9 @@ class ProviderProfile:
     # keeps today's behaviour — aux runs on the main route. Keyword-only so plugin subclasses'
     # positional fields keep their slots.
     aux_route: dict | None = field(default=None, kw_only=True)
+    # Task-keyed aux routes (e.g. {"approval": {"provider": "...", "model": "..."}}); consulted
+    # before the provider-wide aux_route, and may point at the main provider itself.
+    aux_routes: dict | None = field(default=None, kw_only=True)
 
     # Longest prompt-cache tier this route actually keeps ("5m" | "1h"). Hermes clamps the requested
     # tier to it, and the prompt-cache clock declares the sent tier up to it; None leaves a 1h ask on

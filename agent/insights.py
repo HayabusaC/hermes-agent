@@ -74,6 +74,13 @@ def _hour12(hr: int) -> str:
     return f"{hr % 12 or 12}{'AM' if hr < 12 else 'PM'}"
 
 
+def _effective_session_ts(session: dict[str, Any], cutoff: Optional[float]) -> Optional[float]:
+    started = session.get("started_at")
+    if started is not None and (cutoff is None or started >= cutoff):
+        return started
+    return session.get("last_activity_at") or started
+
+
 def _day(ts: Any) -> str:
     return safe_strftime(datetime.fromtimestamp(ts), "%b %d") if ts and (ts := coerce_epoch(ts)) else "?"
 
@@ -116,12 +123,12 @@ class InsightsEngine:
         models = self._compute_model_breakdown(sessions, cutoff, source)
         return {
             "days": days, "source_filter": source, "empty": False, "generated_at": time.time(),
-            "overview": self._compute_overview(sessions, message_stats, models),
+            "overview": self._compute_overview(sessions, message_stats, models, cutoff=cutoff),
             "models": models,
             "platforms": self._compute_platform_breakdown(sessions),
             "tools": self._compute_tool_breakdown(tool_usage),
             "skills": self._compute_skill_breakdown(skill_usage),
-            "activity": self._compute_activity_patterns(sessions),
+            "activity": self._compute_activity_patterns(sessions, cutoff=cutoff),
             "top_sessions": self._compute_top_sessions(sessions),
         }
 
@@ -138,10 +145,11 @@ class InsightsEngine:
         # Coerce the two epoch columns once at load: one corrupt/TEXT cell must degrade to "unknown"
         # for that session, never abort the whole report (#99959).
         with self._analytics() as analytics:
-            rows = analytics.insight_sessions(started_since=cutoff, source=source)
+            rows = analytics.activity_insight_sessions(active_since=cutoff, source=source)
         for row in rows:
-            for col in ("started_at", "ended_at"):
-                row[col] = coerce_epoch(row.get(col), session_id=row.get("id"), field=col)
+            for col in ("started_at", "ended_at", "last_activity_at"):
+                if col in row:
+                    row[col] = coerce_epoch(row.get(col), session_id=row.get("id"), field=col)
         return rows
 
     def _get_tool_usage(self, cutoff: float, source: str | None = None) -> list[dict]:
@@ -152,8 +160,8 @@ class InsightsEngine:
         sessions: a global max dropped every call from a session that only
         carried the other representation (#9814)."""
         with self._analytics() as analytics:
-            tool_names = analytics.insight_tool_result_counts(started_since=cutoff, source=source)
-            tool_calls = analytics.insight_tool_call_payloads(started_since=cutoff, source=source)
+            tool_names = analytics.activity_insight_tool_result_counts(active_since=cutoff, source=source)
+            tool_calls = analytics.activity_insight_tool_call_payloads(active_since=cutoff, source=source)
         by_session_tool = Counter()
         for row in tool_names:
             by_session_tool[(row["session_id"], row["tool_name"])] += row["count"]
@@ -173,7 +181,7 @@ class InsightsEngine:
         """Extract per-skill usage from assistant tool calls."""
         skill_counts: dict[str, dict[str, Any]] = {}
         with self._analytics() as analytics:
-            rows = analytics.insight_skill_call_payloads(started_since=cutoff, source=source)
+            rows = analytics.activity_insight_skill_call_payloads(active_since=cutoff, source=source)
         for row in rows:
             timestamp = row["timestamp"]
             for func in _iter_functions(row["tool_calls"]):
@@ -191,16 +199,17 @@ class InsightsEngine:
 
     def _get_message_stats(self, cutoff: float, source: str | None = None) -> dict:
         with self._analytics() as analytics:
-            return analytics.insight_message_stats(started_since=cutoff, source=source)
+            return analytics.activity_insight_message_stats(active_since=cutoff, source=source)
 
     def _get_model_usage(self, cutoff: float, source: str | None = None) -> list[dict]:
         """Per-model usage rows; [] on a store from before them, so the caller falls back to the per-session aggregate."""
         with self._analytics() as analytics:
-            return analytics.insight_model_usage(started_since=cutoff, source=source)
+            return analytics.activity_insight_model_usage(active_since=cutoff, source=source)
 
     # -------------------------------------------------------------- Compute
 
-    def _compute_overview(self, sessions: list[dict], message_stats: dict, models: Optional[list[dict]] = None) -> dict:
+    def _compute_overview(self, sessions: list[dict], message_stats: dict, models: Optional[list[dict]] = None,
+                          *, cutoff: Optional[float] = None) -> dict:
         # Per-model breakdown includes auxiliary usage rows (vision/compression/
         # titles) plus reconciled residuals, while session counters carry
         # main-loop usage only — sum the breakdown when available so overview
@@ -222,10 +231,15 @@ class InsightsEngine:
             (models_with_pricing if known else models_without_pricing).add(_short_model(model))
         if models:
             total_cost = sum(float(m.get("cost") or 0.0) for m in models)
-        # Guard against negative durations from clock drift.
-        durations = [s["ended_at"] - s["started_at"] for s in sessions
-                     if s.get("started_at") and s.get("ended_at") and s["ended_at"] > s["started_at"]]
-        started = [s["started_at"] for s in sessions if s.get("started_at")]
+            actual_cost = sum(float(m.get("actual_cost") or 0.0) for m in models)
+        # Guard against negative durations from clock drift; clamp carry-over sessions to cutoff.
+        durations = [
+            s["ended_at"] - win_start
+            for s in sessions
+            if s.get("started_at") and s.get("ended_at")
+            and s["ended_at"] > (win_start := (max(s["started_at"], cutoff) if cutoff is not None else s["started_at"]))
+        ]
+        started = [ts for s in sessions if (ts := _effective_session_ts(s, cutoff))]
         n = len(sessions)
         return {
             "total_sessions": n, "total_messages": total_messages, "total_tool_calls": total_tool_calls,
@@ -290,6 +304,8 @@ class InsightsEngine:
         # interrupted migrations, and absolute cumulative updates without
         # double-counting already-attributed route deltas.
         for s in sessions:
+            if (s.get("started_at") or 0) < cutoff:
+                continue
             totals = usage_totals[s["id"]]
             residual = {k: max(0, (s.get(k) or 0) - totals[k]) for k in _TOKEN_KEYS + ("api_call_count",)}
             residual["reasoning_tokens"] = 0
@@ -299,7 +315,7 @@ class InsightsEngine:
                 _accumulate(s.get("model"), s.get("billing_provider"), s.get("billing_base_url"), s["id"], residual,
                             stored_cost=residual_cost, actual_cost=residual_actual, cost_status=s.get("cost_status"))
         for s in sessions:
-            if s.get("tool_call_count"):
+            if s.get("tool_call_count") and ((s.get("started_at") or 0) >= cutoff or s["id"] in usage_totals):
                 model_data[_short_model(s.get("model"))]["tool_calls"] += s["tool_call_count"]
         # Models seen only via tool-call attribution never hit _accumulate —
         # default has_pricing/cost_status so the output shape is uniform for JSON consumers.
@@ -341,11 +357,11 @@ class InsightsEngine:
             "top_skills": top_skills,
         }
 
-    def _compute_activity_patterns(self, sessions: list[dict]) -> dict:
+    def _compute_activity_patterns(self, sessions: list[dict], *, cutoff: Optional[float] = None) -> dict:
         """Activity by day of week, hour, and active-day streak."""
         day_counts, hour_counts, daily_counts = Counter(), Counter(), Counter()  # weekday (0=Monday), hour, "YYYY-MM-DD"
         for s in sessions:
-            ts = s.get("started_at")
+            ts = _effective_session_ts(s, cutoff)
             if not ts:
                 continue
             dt = datetime.fromtimestamp(ts)

@@ -138,10 +138,60 @@ def test_db_without_session_model_usage_falls_back_to_sessions(db, models):
 
 
 def test_window_excludes_old_sessions(db, models):
-    """The cutoff still filters by session start time."""
+    """Sessions whose per-call activity sits outside the window are excluded."""
     seed_session(db, "s1", "cli", model="gpt-5.6-sol")
     _touch(db, "s1", "gpt-5.6-sol", "openai-codex", input_tokens=100, output_tokens=10)
-    raw_holder(db)._execute_write(
-        lambda conn: conn.execute("UPDATE sessions SET started_at = ? WHERE id = ?", (time.time() - 90 * 86400, "s1")))
+    old_ts = time.time() - 90 * 86400
+    raw_holder(db)._execute_write(lambda conn: (
+        conn.execute("UPDATE sessions SET started_at = ?, last_activity_at = ? WHERE id = ?", (old_ts, old_ts, "s1")),
+        conn.execute("UPDATE session_model_usage SET first_seen = ?, last_seen = ? WHERE session_id = ?", (old_ts, old_ts, "s1")),
+    ))
 
     assert models()["models"] == []
+
+
+def test_long_lived_session_keeps_in_window_routes_and_excludes_older_ones(db, models):
+    """A session started >30d ago still active today shows only its in-window routes and costs."""
+    now = time.time()
+    old_ts = now - 60 * 86400
+    seed_session(db, "s-long", "desktop", model="gpt-6.3-astra-900k")
+    db.usage.queue_usage("s-long", UsageDelta(
+        tokens=TokenCounts(input_tokens=50_000, output_tokens=5_000),
+        estimated_cost_usd=2.0, actual_cost_usd=1.8, cost_status="actual",
+        route=BillingRoute(model="hepai/deepseek-v4.1-flash", billing_provider="hepai"),
+        api_call_count=10,
+    ))
+    db.usage.queue_usage("s-long", UsageDelta(
+        tokens=TokenCounts(input_tokens=1_000, output_tokens=200),
+        estimated_cost_usd=5.0, actual_cost_usd=0.0, cost_status="included",
+        route=BillingRoute(model="gpt-6.3-astra-900k", billing_provider="openai-codex"),
+        api_call_count=3,
+    ))
+    db.usage.flush_usage()
+    old_m = seed_messages(db, "s-long", {"role": "tool", "content": "old", "tool_name": "terminal"})[0]
+    new_m = seed_messages(db, "s-long", {"role": "tool", "content": "new", "tool_name": "read_file"})[0]
+    raw_holder(db)._execute_write(lambda conn: (
+        conn.execute(
+            "UPDATE sessions SET started_at = ?, last_activity_at = ?, model = ?, billing_provider = ? WHERE id = ?",
+            (old_ts, now - 60, "gpt-6.3-astra-900k", "openai-codex", "s-long"),
+        ),
+        conn.execute(
+            "UPDATE session_model_usage SET first_seen = ?, last_seen = ? WHERE model = 'hepai/deepseek-v4.1-flash'",
+            (old_ts, old_ts),
+        ),
+        conn.execute("UPDATE messages SET timestamp = ? WHERE id = ?", (old_ts, old_m)),
+        conn.execute("UPDATE messages SET timestamp = ? WHERE id = ?", (now - 60, new_m)),
+    ))
+
+    result = models()
+    pairs = _by_pair(result)
+    assert set(pairs) == {("gpt-6.3-astra-900k", "openai-codex")}
+    row = pairs[("gpt-6.3-astra-900k", "openai-codex")]
+    assert row["input_tokens"] == 1_000
+    assert row["output_tokens"] == 200
+    assert row["estimated_cost"] == pytest.approx(5.0)
+    assert row["actual_cost"] == pytest.approx(0.0)
+    assert row["tool_calls"] == 1
+    assert result["totals"]["total_input"] == 1_000
+    assert result["totals"]["total_estimated_cost"] == pytest.approx(5.0)
+    assert result["totals"]["total_actual_cost"] == pytest.approx(0.0)

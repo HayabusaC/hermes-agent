@@ -263,6 +263,40 @@ class UsageAnalytics(Protocol):
         """Per-call usage rows with a task whose own ``last_seen`` is after ``active_after``, grouped by (``model``, ``task``, ``billing_provider``), ordered by input plus output tokens descending, ties unordered: the four token sums and ``cache_write_tokens``, ``estimated_cost``, ``sessions`` (distinct), ``api_calls`` and ``last_used_at``. ``[]`` on a store that predates the task dimension."""
         ...
 
+    def activity_call_usage_by_route(self, *, active_after: float) -> list[dict[str, JsonValue]]:
+        """Main-loop per-call usage rows (no task) with ``last_seen`` after ``active_after`` and a non-empty model grouped by (``model``, ``billing_provider``), ordered by input plus output tokens descending, ties unordered: the four token sums, ``estimated_cost``, ``actual_cost``, ``sessions`` (distinct), ``api_calls``, ``last_used_at`` (the latest row write) and ``avg_tokens_per_session`` (mean input plus output tokens per distinct session). ``[]`` on a store that predates per-call usage rows."""
+        ...
+
+    def activity_session_tool_calls_by_route(self, *, active_after: float) -> list[dict[str, JsonValue]]:
+        """Sessions active after ``active_after`` with a non-empty model grouped by (``model``, ``billing_provider``), unordered: ``tool_calls`` — ``sessions.tool_call_count`` for sessions started inside the window, and in-window ``role='tool'`` message count for carry-over sessions started earlier."""
+        ...
+
+    # ── activity-windowed insights reads (fork): activity at or after ``active_since`` ──
+
+    def activity_insight_sessions(self, *, active_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """Sessions started or active (``last_activity_at``, per-call ``last_seen``, or message ``timestamp``) at or after ``active_since``, newest effective activity first: the ``insight_sessions`` columns plus ``last_activity_at`` when stored."""
+        ...
+
+    def activity_insight_tool_result_counts(self, *, active_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """Tool-result rows (role ``tool`` with a ``tool_name``) whose own ``timestamp`` is at or after ``active_since``, counted per (``session_id``, ``tool_name``) as ``count``, unordered."""
+        ...
+
+    def activity_insight_tool_call_payloads(self, *, active_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """``session_id`` and ``tool_calls`` of every assistant row with tool calls whose own ``timestamp`` is at or after ``active_since``, unordered."""
+        ...
+
+    def activity_insight_skill_call_payloads(self, *, active_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """``tool_calls`` and ``timestamp`` of the assistant rows ``activity_insight_tool_call_payloads`` reads whose ``tool_calls`` text contains ``skill_view`` or ``skill_manage`` anywhere, unordered."""
+        ...
+
+    def activity_insight_message_stats(self, *, active_since: float, source: Optional[str] = None) -> dict[str, JsonValue]:
+        """One row over messages whose own ``timestamp`` is at or after ``active_since``: ``total_messages``, and ``user_messages``, ``assistant_messages`` and ``tool_messages`` (``None`` over no rows)."""
+        ...
+
+    def activity_insight_model_usage(self, *, active_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:
+        """Every per-call usage row (any task) whose own ``last_seen`` is at or after ``active_since``, unordered: the ``insight_model_usage`` columns. ``[]`` on a store that predates per-call usage rows."""
+        ...
+
     # ── insights reads: sessions started at or after ``started_since`` ────────
 
     def insight_sessions(self, *, started_since: float, source: Optional[str] = None) -> list[dict[str, JsonValue]]:

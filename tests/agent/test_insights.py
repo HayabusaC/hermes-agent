@@ -135,6 +135,10 @@ def populated_db(db):
     seed_usage(db, "s_old", input_tokens=5000, output_tokens=2000)
     seed_messages(db, "s_old", dict(role="user", content="old message"))
     seed_messages(db, "s_old", dict(role="assistant", content="old reply"))
+    _sql(db, "UPDATE sessions SET last_activity_at = ? WHERE id = 's_old'", (now - 45 * day + 600,))
+    _sql(db, "UPDATE session_model_usage SET first_seen = ?, last_seen = ? WHERE session_id = 's_old'",
+         (now - 45 * day, now - 45 * day + 600))
+    _sql(db, "UPDATE messages SET timestamp = ? WHERE session_id = 's_old'", (now - 45 * day + 300,))
 
     return db
 
@@ -332,6 +336,10 @@ class TestInsightsPopulated:
         ("_GET_TOOL_CALLS_WITH_SOURCE", (0.0, "cli", "cli")),  # label, then created_source of a local row
         ("_GET_SKILL_CALLS_ALL", (0.0,)),
         ("_GET_SKILL_CALLS_WITH_SOURCE", (0.0, "cli", "cli")),
+        ("_GET_ACTIVE_TOOL_CALLS_ALL", (0.0,)),
+        ("_GET_ACTIVE_TOOL_CALLS_WITH_SOURCE", (0.0, "cli", "cli")),
+        ("_GET_ACTIVE_SKILL_CALLS_ALL", (0.0,)),
+        ("_GET_ACTIVE_SKILL_CALLS_WITH_SOURCE", (0.0, "cli", "cli")),
     )
 
     def test_assistant_call_queries_use_partial_index_without_analyze(
@@ -647,7 +655,88 @@ def test_reads_go_through_the_handle_usage_analytics(populated_db):
         analytics = MagicMock(wraps=reader.usage_analytics)
         handle = SimpleNamespace(read_only=True, usage_analytics=analytics)
         report = InsightsEngine(populated_db, persistence=handle).generate(days=30)
-    assert analytics.insight_sessions.call_count == 1 and analytics.insight_model_usage.call_count == 1
+    assert analytics.activity_insight_sessions.call_count == 1 and analytics.activity_insight_model_usage.call_count == 1
     expected.pop("generated_at")
     report.pop("generated_at")
     assert report == expected
+
+
+def test_long_lived_session_included_without_leaking_pre_window_usage(db):
+    """A session started before the window but active inside it reports only its in-window
+    model routes, costs, tools, skills, and messages — never dumping pre-window residual
+    history onto the session's final model."""
+    now = time.time()
+    old_ts = now - 45 * 86400
+    recent_ts = now - 3600
+
+    seed_session(db, session_id="long1", source="desktop", model="hepai/deepseek-v4.1-flash")
+    seed_usage(
+        db, "long1", input_tokens=50000, output_tokens=5000,
+        model="hepai/deepseek-v4.1-flash", billing_provider="hepai",
+        estimated_cost_usd=2.0, actual_cost_usd=1.8, cost_status="actual",
+        cost_source="provider", api_call_count=10,
+    )
+    old_msgs = seed_messages(
+        db, "long1",
+        dict(role="assistant", content="old work", tool_calls=[
+            {"function": {"name": "old_tool", "arguments": "{}"}},
+            {"function": {"name": "skill_view", "arguments": '{"name":"old-skill"}'}},
+        ]),
+        dict(role="tool", content="old res", tool_name="old_tool"),
+    )
+    db.sessions.update_model("long1", "gpt-6.3-astra-900k")
+    db.usage.set_billing_route("long1", provider="openai-codex", base_url="")
+    seed_usage(
+        db, "long1", input_tokens=1000, output_tokens=200,
+        model="gpt-6.3-astra-900k", billing_provider="openai-codex",
+        estimated_cost_usd=5.0, actual_cost_usd=0.0, cost_status="included",
+        cost_source="provider_models_api", api_call_count=3,
+    )
+    new_msgs = seed_messages(
+        db, "long1",
+        dict(role="assistant", content="new work", tool_calls=[
+            {"function": {"name": "new_tool", "arguments": "{}"}},
+            {"function": {"name": "skill_view", "arguments": '{"name":"new-skill"}'}},
+        ]),
+        dict(role="tool", content="new res", tool_name="new_tool"),
+    )
+    _sql(db, "UPDATE sessions SET started_at = ?, last_activity_at = ? WHERE id = 'long1'", (old_ts, recent_ts))
+    _sql(db, "UPDATE session_model_usage SET first_seen = ?, last_seen = ? WHERE model = 'hepai/deepseek-v4.1-flash'",
+         (old_ts, old_ts))
+    _sql(db, "UPDATE session_model_usage SET first_seen = ?, last_seen = ? WHERE model = 'gpt-6.3-astra-900k'",
+         (recent_ts, recent_ts))
+    for mid in old_msgs:
+        _sql(db, "UPDATE messages SET timestamp = ? WHERE id = ?", (old_ts, mid))
+    for mid in new_msgs:
+        _sql(db, "UPDATE messages SET timestamp = ? WHERE id = ?", (recent_ts, mid))
+
+    engine = InsightsEngine(db, persistence=db)
+    report = engine.generate(days=30)
+
+    assert report["empty"] is False
+    models = {m["model"]: m for m in report["models"]}
+    assert set(models) == {"gpt-6.3-astra-900k"}
+    m = models["gpt-6.3-astra-900k"]
+    assert m["input_tokens"] == 1000
+    assert m["output_tokens"] == 200
+    assert m["api_calls"] == 3
+    assert m["cost"] == pytest.approx(5.0)
+    assert m["actual_cost"] == pytest.approx(0.0)
+
+    ov = report["overview"]
+    assert ov["total_input_tokens"] == 1000
+    assert ov["total_output_tokens"] == 200
+    assert ov["estimated_cost"] == pytest.approx(5.0)
+    assert ov["actual_cost"] == pytest.approx(0.0)
+    assert ov["date_range_start"] >= now - 30 * 86400
+
+    tool_names = {t["tool"] for t in report["tools"]}
+    assert "new_tool" in tool_names
+    assert "old_tool" not in tool_names
+
+    skill_names = {s["skill"] for s in report["skills"]["top_skills"]}
+    assert skill_names == {"new-skill"}
+
+    breakdown = engine.get_usage_breakdown(days=30)
+    assert breakdown["tools"] == report["tools"]
+    assert breakdown["skills"] == report["skills"]

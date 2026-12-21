@@ -294,7 +294,7 @@ def _attach_tool_calls(persistence, cutoff: float, raw_rows: list[dict[str, Any]
     back to any card of that model when the pair has no per-call row (route
     switched after the last call). Never zeroes the metric (#71778).
     """
-    pair_rows = persistence.usage_analytics.session_tool_calls_by_route(started_after=cutoff)
+    pair_rows = persistence.usage_analytics.activity_session_tool_calls_by_route(active_after=cutoff)
     by_pair = {
         (r.get("model") or "", r.get("billing_provider") or ""): r.get("tool_calls") or 0
         for r in pair_rows
@@ -327,9 +327,10 @@ def _get_models_analytics(days: int = 30, profile: Optional[str] = None):
         # grouping it attributed the whole session to it (#71778). Insights
         # (_compute_model_breakdown) reads the same table.
         try:
-            raw_rows = analytics.call_usage_by_route(started_after=cutoff)
+            raw_rows = analytics.activity_call_usage_by_route(active_after=cutoff)
         except TransientStoreError:
             raw_rows = []
+        used_per_call = bool(raw_rows)
         if not raw_rows:
             # No per-call rows in the window (pre-table DB): fall back to the
             # sessions aggregate, which for those sessions is the only source.
@@ -344,7 +345,8 @@ def _get_models_analytics(days: int = 30, profile: Optional[str] = None):
         # the main card, and their session counts summed past
         # totals.total_sessions (#89631). Only a pair with no sessions-derived
         # row becomes a new row, carrying its own session count.
-        _merge_aux_into_rows(raw_rows, _aux_usage_rows(persistence, cutoff))
+        aux_rows = _aux_usage_rows(persistence, cutoff)
+        _merge_aux_into_rows(raw_rows, aux_rows)
 
         rows = _fold_session_only_rows(raw_rows)
         rows.sort(
@@ -362,7 +364,10 @@ def _get_models_analytics(days: int = 30, profile: Optional[str] = None):
             for row in rows
         ]
 
-        totals = analytics.session_usage_totals(started_after=cutoff, model_rows_only=True)
+        if used_per_call or aux_rows:
+            totals = analytics.activity_call_usage_totals(active_after=cutoff)
+        else:
+            totals = analytics.session_usage_totals(started_after=cutoff, model_rows_only=True)
         # Counted over the same merged row set the cards come from, so a model
         # reached only through auxiliary usage is in the header as well as on
         # the page (#89631).

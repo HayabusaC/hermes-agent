@@ -113,3 +113,51 @@ def test_activity_aux_rows_window_on_their_own_last_seen(store):
     # The aux call sits in a session that started three days ago, so upstream's started_at window
     # never sees it even though it was billed an hour ago.
     assert store.usage_analytics.auxiliary_usage_by_model_task(started_after=cutoff) == []
+
+
+def test_activity_by_route_and_tool_calls_window_on_activity(tmp_path):
+    """Models analytics reads window per-call routes on ``last_seen`` and carry-over tool calls on ``messages.timestamp``."""
+    from persistence.sqlite.conversation._store.messages import append_message
+
+    holder = StoreHolder(tmp_path / "state.db")
+    now = time.time()
+    create_session(holder, "s-long", source="desktop", model="gpt-new")
+    update_token_counts(holder, "s-long", input_tokens=5000, output_tokens=500, model="old-model",
+                        billing_provider="hepai", estimated_cost_usd=2.0, actual_cost_usd=1.8, api_call_count=2)
+    update_token_counts(holder, "s-long", input_tokens=1000, output_tokens=100, model="gpt-new",
+                        billing_provider="openai-codex", estimated_cost_usd=4.0, actual_cost_usd=0.0,
+                        cost_status="included", api_call_count=1)
+    old_id = append_message(holder, "s-long", role="tool", content="old", tool_name="old_tool")
+    new_id = append_message(holder, "s-long", role="tool", content="new", tool_name="new_tool")
+    with holder._lock:
+        holder._conn.execute(
+            "UPDATE sessions SET started_at = ?, last_activity_at = ?, model = ?, billing_provider = ? WHERE id = ?",
+            (now - 45 * DAY, now - HOUR, "gpt-new", "openai-codex", "s-long"),
+        )
+        holder._conn.execute(
+            "UPDATE session_model_usage SET first_seen = ?, last_seen = ? WHERE model = 'old-model'",
+            (now - 45 * DAY, now - 45 * DAY),
+        )
+        holder._conn.execute("UPDATE messages SET timestamp = ? WHERE id = ?", (now - 45 * DAY, old_id))
+        holder._conn.execute("UPDATE messages SET timestamp = ? WHERE id = ?", (now - HOUR, new_id))
+        holder._conn.commit()
+
+    cutoff = now - 30 * DAY
+    with open_persistence_reader(holder.db_path) as opened:
+        routes = opened.usage_analytics.activity_call_usage_by_route(active_after=cutoff)
+        assert [(r["model"], r["billing_provider"], r["input_tokens"], r["estimated_cost"]) for r in routes] == [
+            ("gpt-new", "openai-codex", 1000, pytest.approx(4.0)),
+        ]
+        tools = opened.usage_analytics.activity_session_tool_calls_by_route(active_after=cutoff)
+        assert [(r["model"], r["billing_provider"], r["tool_calls"]) for r in tools] == [
+            ("gpt-new", "openai-codex", 1),
+        ]
+        # Activity-windowed insights reads pick up the carry-over session and only its in-window rows.
+        ins_sessions = opened.usage_analytics.activity_insight_sessions(active_since=cutoff)
+        assert [s["id"] for s in ins_sessions] == ["s-long"]
+        ins_usage = opened.usage_analytics.activity_insight_model_usage(active_since=cutoff)
+        assert [u["model"] for u in ins_usage] == ["gpt-new"]
+        ins_tools = opened.usage_analytics.activity_insight_tool_result_counts(active_since=cutoff)
+        assert [(t["tool_name"], t["count"]) for t in ins_tools] == [("new_tool", 1)]
+        ins_msgs = opened.usage_analytics.activity_insight_message_stats(active_since=cutoff)
+        assert ins_msgs["total_messages"] == 1

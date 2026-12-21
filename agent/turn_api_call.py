@@ -49,14 +49,17 @@ def _should_stream(agent: Any) -> bool:
     must opt in; ACP transports and explicit session/provider disables stay non-streaming."""
     if getattr(agent, "_disable_streaming", False):
         return False
-    _base = str(agent.base_url or "").lower()
-    if _base.startswith(("acp://", "acp+tcp://")):
-        return False
     from providers import get_provider_profile
     from hermes_cli.runtime_provider_backends import _is_external_process_provider
 
     profile = get_provider_profile(agent.provider)
     streaming = getattr(profile, "supports_streaming", None)
+    _base = str(agent.base_url or "").lower()
+    if _base.startswith(("acp://", "acp+tcp://")):
+        # ACP transports are non-streaming unless the provider ships a streaming client
+        # (`supports_streaming=True`): that client yields OpenAI-shaped chunks while its
+        # agent turn runs, so progress and partial text reach the display live.
+        return streaming is True
     if streaming is False:
         return False
     if _is_external_process_provider(agent.provider) and streaming is not True:

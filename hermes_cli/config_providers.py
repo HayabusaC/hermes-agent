@@ -131,6 +131,8 @@ _KNOWN_PROVIDER_KEYS = {
     # Currency the usage endpoint's figures are really in (a reseller labeling CNY as USD), and
     # the rate to convert them for the USD-denominated cost ledger.
     "currency", "usd_per_cny",
+    # Task-keyed auxiliary routes for this named provider (e.g. approval -> {provider, model}).
+    "aux_routes",
     "gemini_api"}  # read by the gemini provider plugin (which Gemini API a model's calls use)
 
 

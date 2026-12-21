@@ -57,6 +57,7 @@ import { usePortalStatusBarCopy } from './portal-status-bar-copy'
  *  and parks the rest in the System popover; side by side, its `plan-usage` and `approval-mode` sit
  *  with ours, and `system-resources` is gone (the resource chip is a plugin contribution now). */
 const CHAT_STATUS_IDS: readonly string[] = [
+  'gateway-health',
   'workspace-cwd',
   'gateway-switcher',
   'running-timer',
@@ -76,7 +77,7 @@ const TRAILING_STATUS_IDS: readonly string[] = ['version-client', 'version-backe
 
 /** Items the redesign's own chrome already carries: the popover's header opens the Command Center,
  *  the tool rail the terminal, and the popover's first card is the gateway's health. */
-const CARRIED_BY_CHROME = new Set(['command-center', 'gateway-health', 'terminal'])
+const CARRIED_BY_CHROME = new Set(['command-center', 'terminal'])
 
 /** The frame makes room for the open bar off this attribute (portal-status-bar.css). */
 const OPEN_ATTRIBUTE = 'data-portal-status-bar'
@@ -145,8 +146,9 @@ function sortableCandidateIds(items: readonly StatusbarItem[], contributed: Read
 /** The classic bar's hide rule: a readout the user switched off stays off. An item without a
  *  toggle is never listed there and always shows; locked ones (the update pills) cannot be hidden.
  *  Fork behaviour — the bar is the CLASSIC bar: every readout the user has enabled shows, in the
- *  same order as before (the chat's own readouts first), and only the three items the new chrome
- *  already carries (Command Center, gateway health, the terminal) stay out of it. Upstream curates
+ *  same order as before (the chat's own readouts first), and only the two items the new chrome
+ *  already carries (Command Center, the terminal) stay out of it; gateway health is back on the
+ *  bottom bar in this fork so the full gateway/system menu stays one click away. Upstream curates
  *  the bar down to CHAT_STATUS_IDS and parks the rest in the System popover; this fork is watched
  *  through those readouts, so they belong on the bar.
  *

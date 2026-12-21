@@ -45,6 +45,7 @@ const ids = (items: readonly StatusbarItem[]) => items.map(entry => entry.id)
 describe('the redesign’s split of the statusbar', () => {
   it('puts every enabled readout on the bar — chat readouts first, then the rest, without the chrome own', () => {
     expect(ids(statusBarItems(BAR, PLUGINS))).toEqual([
+      'gateway-health',
       'workspace-cwd',
       'context-usage',
       'cache-hit-rate',
@@ -64,6 +65,7 @@ describe('the redesign’s split of the statusbar', () => {
     ]
 
     expect(ids(statusBarItems(withReadouts, PLUGINS))).toEqual([
+      'gateway-health',
       'workspace-cwd',
       'context-usage',
       'cache-hit-rate',
@@ -83,6 +85,9 @@ describe('the redesign’s split of the statusbar', () => {
 
   it('keeps a readout the user hid in classic off the bar', () => {
     expect(ids(statusBarItems(BAR, PLUGINS, ['cache-hit-rate', 'approval-mode']))).toEqual([
+      'gateway-health',
+      'workspace-cwd',
+      'gateway-health',
       'workspace-cwd',
       'context-usage',
       'agents',
@@ -117,6 +122,7 @@ describe('the redesign’s split of the statusbar', () => {
 
   it('returns the bar’s items to the popover while it is collapsed', () => {
     expect(ids(systemStatusItems(BAR, PLUGINS, false))).toEqual([
+      'gateway-health',
       'workspace-cwd',
       'agents',
       'context-usage',

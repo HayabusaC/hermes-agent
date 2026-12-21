@@ -109,7 +109,6 @@ import {
   IconRosetteDiscountCheck,
   IconSearch,
   IconSend,
-  IconServer,
   IconSettings,
   IconSettings2,
   IconShield,
@@ -263,7 +262,6 @@ export const Save = shellIcon(IconDeviceFloppy, 'Save')
 export const Search = shellIcon(IconSearch, 'Search')
 export const SearchIcon = shellIcon(IconSearch, 'SearchIcon')
 export const Send = shellIcon(IconSend, 'Send')
-export const Server = shellIcon(IconServer, 'Server')
 export const Settings = shellIcon(IconSettings, 'Settings')
 export const Settings2 = shellIcon(IconSettings2, 'Settings2')
 export const Shield = shellIcon(IconShield, 'Shield')

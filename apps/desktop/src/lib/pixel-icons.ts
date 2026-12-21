@@ -141,7 +141,6 @@ export const TABLER_PIXEL = {
   Search: 'search', // history toolbar search (877:5952)
   SearchIcon: 'search',
   Send: 'send',
-  Server: 'cloud-server', // the fork's backend-restart button; upstream has no Server alias
   Settings: 'settings-2', // band settings (906:19488)
   Settings2: 'settings-cog',
   Shield: 'shield', // approval mode (composer pill, status bar)

@@ -152,6 +152,10 @@ def perform_api_call(
                 bool(agent._pending_redirect) if _redirect_lock is not None
                 else agent._has_pending_redirect()
             )
+    if response is not None:
+        from agent.provider_projection import attach_pending_projection
+
+        attach_pending_projection(agent, response)
     if _redirect_crossed_response:
         # Response and redirect can cross threads: discard the now-stale
         # response and rebuild from the correction rather than lose it.

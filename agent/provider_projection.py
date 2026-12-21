@@ -12,6 +12,7 @@ persisted). Ordinary OpenAI-compatible clients set neither and are unaffected.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from typing import Any
 
@@ -19,7 +20,31 @@ from agent.message_metadata import append_message
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["splice_provider_projection"]
+__all__ = ["attach_pending_projection", "splice_provider_projection"]
+
+#: Where a streaming client parks its projection: the response Hermes assembles from chunks is
+#: constructed later, so the client cannot attach attributes to it.
+PENDING_ATTR = "_hermes_pending_provider_projection"
+
+
+def attach_pending_projection(agent: Any, response: Any) -> None:
+    """Copy a provider client's deferred projection onto *response*, once.
+
+    ``splice_provider_projection`` reads ``response.hermes_projected_messages`` /
+    ``hermes_provider_tool_iterations``; a streaming client (whose response object Hermes builds
+    from the chunks) leaves the same pair on the agent instead.
+    """
+    pending = getattr(agent, PENDING_ATTR, None)
+    if not isinstance(pending, dict):
+        return
+    with contextlib.suppress(AttributeError, TypeError):
+        setattr(agent, PENDING_ATTR, None)
+    rows = pending.get("messages")
+    if isinstance(rows, list) and getattr(response, "hermes_projected_messages", None) is None:
+        response.hermes_projected_messages = rows
+    iterations = pending.get("iterations")
+    if isinstance(iterations, int) and iterations > 0 and getattr(response, "hermes_provider_tool_iterations", None) is None:
+        response.hermes_provider_tool_iterations = iterations
 
 
 def splice_provider_projection(agent: Any, response: Any, messages: list[dict[str, Any]]) -> int:

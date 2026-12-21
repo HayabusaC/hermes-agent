@@ -29,9 +29,12 @@ import {
   useQuery,
   useQueryClient
 } from '@hermes/plugin-sdk'
-import { useMemo, useState } from 'react'
+import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 const QK = ['model-manager', 'overview'] as const
+const LEFT_MIN = 220
+const LEFT_MAX = 560
+const LEFT_DEFAULT = 320
 
 const KIND_ORDER = ['all', 'chat', 'vision', 'reasoning', 'image', 'video', 'audio', 'embedding', 'rerank', 'tts', 'stt', 'ocr', 'moderation', 'search'] as const
 const KIND_LABEL: Record<string, string> = {
@@ -229,6 +232,25 @@ function Board() {
   const [provider, setProvider] = useState<string>('all')
   const [q, setQ] = useState('')
   const [target, setTarget] = useState('main')
+  const [leftWidth, setLeftWidth] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('model-manager.leftWidth'))
+      if (Number.isFinite(saved) && saved > 0) {
+        return Math.min(LEFT_MAX, Math.max(LEFT_MIN, saved))
+      }
+    } catch {
+      /* localStorage can be unavailable */
+    }
+    return LEFT_DEFAULT
+  })
+  const dragRef = useRef<{ x: number; w: number } | null>(null)
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('model-manager.leftWidth', String(leftWidth))
+    } catch {
+      /* ignore */
+    }
+  }, [leftWidth])
 
   const assign = useMutation({
     mutationFn: async (body: AssignBody) => (await REST('/assign', { body, method: 'POST' })) as { ok?: boolean },
@@ -275,6 +297,29 @@ function Board() {
   }
 
   const targetRole = roles.find(r => r.id === target)
+  const startResize = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    dragRef.current = { x: e.clientX, w: leftWidth }
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+  }
+  const onResizeMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag) {
+      return
+    }
+    setLeftWidth(Math.min(LEFT_MAX, Math.max(LEFT_MIN, drag.w + e.clientX - drag.x)))
+  }
+  const endResize = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) {
+      return
+    }
+    dragRef.current = null
+    e.currentTarget.releasePointerCapture?.(e.pointerId)
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+  }
   const statusOf = (m: ModelRow, r: string) => {
     const role = roles.find(x => x.id === r)
     if (!role) {
@@ -299,7 +344,7 @@ function Board() {
       </div>
       <Separator />
       <div className="m-0 flex min-h-0 flex-1">
-        <div className="w-[320px] shrink-0 overflow-y-auto border-r border-(--ui-stroke-secondary)">
+        <div className="min-w-0 shrink-0 overflow-y-auto" style={{ width: leftWidth }}>
           {['main', 'auxiliary', 'media'].map(g => {
             const rs = roles.filter(r => r.group === g)
             if (!rs.length) {
@@ -330,6 +375,17 @@ function Board() {
             </div>
           )}
         </div>
+        <div
+          aria-orientation="vertical"
+          className="w-1.5 shrink-0 touch-none select-none cursor-col-resize border-x border-(--ui-stroke-secondary) bg-transparent transition-colors hover:bg-(--ui-accent)/20 active:bg-(--ui-accent)/30"
+          onDoubleClick={() => setLeftWidth(LEFT_DEFAULT)}
+          onPointerCancel={endResize}
+          onPointerDown={startResize}
+          onPointerMove={onResizeMove}
+          onPointerUp={endResize}
+          role="separator"
+          title="拖动调整左右栏宽度（双击恢复默认）"
+        />
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center gap-1.5 border-b border-(--ui-stroke-secondary) px-2 py-1.5">
             {KIND_ORDER.map(k => (

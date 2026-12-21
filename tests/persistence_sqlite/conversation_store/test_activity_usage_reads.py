@@ -1,10 +1,12 @@
 """The fork's activity-windowed dashboard reads (``activity_*``, see persistence/conversation/usage.py).
 
 Upstream's dashboard reads window on ``sessions.started_at``. This fork's panel windows on the
-session's LAST ACTIVITY instead (a conversation opened days ago that is still spending belongs in
-"today"), carries the invoice-first ``cost`` per model row so the rows sum to ``total_cost``, and
-windows auxiliary rows on their own ``last_seen`` (an aux call happens throughout a session).
-These cases pin that behaviour on the SQLite store.
+per-call usage rows' own ``last_seen`` instead: a conversation opened days ago that is still
+spending belongs in "today", and a session that switched models must attribute each call (and its
+billed cost) to the route that ran — the ``sessions`` row keeps one lifetime token total and only
+the session's CURRENT (model, provider), so grouping it by model charged the whole history (and the
+earlier provider's billed cost) to whichever model ran last. These cases pin that behaviour on the
+SQLite store.
 """
 import time
 
@@ -21,25 +23,42 @@ DAY = 86400.0
 
 @pytest.fixture
 def store(tmp_path):
-    """A store with two sessions started 2-3 days ago but active within the last hours (one settled
-    by invoice), and one aux call inside the older session."""
+    """A store whose sessions started 2-3 days ago but whose calls were written within the last
+    hours: one session switched from a billed provider to a subscription model, one was settled by
+    invoice, one older call row sits outside the window, and one aux call sits inside it."""
     holder = StoreHolder(tmp_path / "state.db")
     now = time.time()
+    # s-unsettled: hepai model (estimated $1.0) → subscription model (openai-codex, $0). The session
+    # row ends on the subscription route with the COMBINED counters — the shape that used to bill
+    # the whole history to the model that ran last.
     create_session(holder, "s-unsettled", source="cli")
-    update_token_counts(holder, "s-unsettled", input_tokens=1000, output_tokens=100, model="main-model",
-                        billing_provider="nous", estimated_cost_usd=1.0, api_call_count=1)
+    update_token_counts(holder, "s-unsettled", input_tokens=1000, output_tokens=100, model="hepai-model",
+                        billing_provider="hepai", estimated_cost_usd=1.0, api_call_count=1)
+    update_token_counts(holder, "s-unsettled", input_tokens=200, output_tokens=20, model="gpt-sub",
+                        billing_provider="openai-codex", estimated_cost_usd=0.0, cost_status="included",
+                        api_call_count=1)
+    # A settled session whose provider reported an actual charge ($0.8 over a $0.5 estimate).
     create_session(holder, "s-settled", source="cli")
     update_token_counts(holder, "s-settled", input_tokens=500, output_tokens=50, model="main-model",
                         billing_provider="nous", estimated_cost_usd=0.5, actual_cost_usd=0.8,
                         cost_status="actual", api_call_count=1)
+    # An older call row of an old route, written 3 days ago: outside the 1-day window even though
+    # its session is active today (the sessions row's lifetime counters still include it).
+    update_token_counts(holder, "s-settled", input_tokens=7000, output_tokens=700, model="old-model",
+                        billing_provider="old", estimated_cost_usd=9.0, api_call_count=1)
     record_auxiliary_usage(holder, "s-unsettled", "compression", model="main-model",
                            billing_provider="nous", input_tokens=200, output_tokens=20,
                            estimated_cost_usd=0.2)
     with holder._lock:
-        holder._conn.execute("UPDATE sessions SET started_at = ?, last_activity_at = ? WHERE id = ?",
-                             (now - 3 * DAY, now - HOUR, "s-unsettled"))
+        # A mid-session /model switch rewrites the sessions row's route (update_session_model); the
+        # token counters and any billed cost accumulated on that row stay put.
+        holder._conn.execute("UPDATE sessions SET started_at = ?, last_activity_at = ?, model = ?, "
+                             "billing_provider = ? WHERE id = ?",
+                             (now - 3 * DAY, now - HOUR, "gpt-sub", "openai-codex", "s-unsettled"))
         holder._conn.execute("UPDATE sessions SET started_at = ?, last_activity_at = ? WHERE id = ?",
                              (now - 2 * DAY, now - 2 * HOUR, "s-settled"))
+        holder._conn.execute("UPDATE session_model_usage SET first_seen = ?, last_seen = ? "
+                             "WHERE model = 'old-model'", (now - 3 * DAY, now - 3 * DAY))
         holder._conn.commit()
     with open_persistence_reader(holder.db_path) as opened:
         yield opened
@@ -50,31 +69,41 @@ def _cutoff() -> float:
     return time.time() - DAY
 
 
-def test_activity_daily_usage_buckets_on_activity_not_start(store):
+def test_activity_daily_usage_buckets_on_usage_row_last_seen(store):
     cutoff = _cutoff()
     day = time.strftime("%Y-%m-%d", time.localtime())
     rows = store.usage_analytics.activity_daily_usage(active_after=cutoff)
-    assert [(r["day"], r["sessions"], r["input_tokens"]) for r in rows] == [(day, 2, 1500)]
+    # 1000 + 200 + 500 + 200 (aux); the 3-day-old 7000-token row is out of the window.
+    assert [(r["day"], r["sessions"], r["input_tokens"]) for r in rows] == [(day, 2, 1900)]
     # The same window on upstream's started_at read drops both sessions: neither started today.
     assert store.usage_analytics.daily_usage(started_after=cutoff) == []
 
 
 def test_activity_totals_apply_the_invoice_first_cost(store):
     cutoff = _cutoff()
-    totals = store.usage_analytics.activity_session_usage_totals(active_after=cutoff)
+    totals = store.usage_analytics.activity_call_usage_totals(active_after=cutoff)
     assert totals["total_sessions"] == 2
-    assert totals["total_estimated_cost"] == pytest.approx(1.5)
+    assert totals["total_input"] == 1900
+    assert totals["total_estimated_cost"] == pytest.approx(1.7)  # 1.0 + 0.0 + 0.5 + 0.2 aux
     assert totals["total_actual_cost"] == pytest.approx(0.8)
-    # A settled session contributes its invoice, never its estimate too: 1.0 + 0.8, not 1.5 + 0.8.
-    assert totals["total_cost"] == pytest.approx(1.8)
+    # A settled row contributes its invoice, never its estimate too: 1.0 + 0.0 + 0.8 + 0.2 aux.
+    assert totals["total_cost"] == pytest.approx(2.0)
     assert "total_cost" not in store.usage_analytics.session_usage_totals(started_after=cutoff)
 
 
-def test_activity_by_model_carries_provider_and_cost(store):
-    rows = store.usage_analytics.activity_session_usage_by_model(active_after=_cutoff())
-    assert [(r["model"], r["provider"], r["cost"], r["input_tokens"], r["cache_write_tokens"]) for r in rows] == [
-        ("main-model", "nous", pytest.approx(1.8), 1500, 0)
+def test_activity_by_model_attributes_each_route_not_the_session_final_model(store):
+    rows = store.usage_analytics.activity_call_usage_by_model(active_after=_cutoff())
+    assert [(r["model"], r["provider"], r["input_tokens"], r["cost"]) for r in rows] == [
+        ("hepai-model", "hepai", 1000, pytest.approx(1.0)),
+        ("main-model", "nous", 500, pytest.approx(0.8)),
+        ("gpt-sub", "openai-codex", 200, pytest.approx(0.0)),
     ]
+    # The sessions row still carries the whole session (both routes + the out-of-window call) on
+    # its final model; that is exactly what the read must NOT use for per-model attribution.
+    sessions = {r["id"]: r for r in store.usage_analytics.insight_sessions(started_since=0)}
+    assert sessions["s-unsettled"]["model"] == "gpt-sub"
+    assert sessions["s-unsettled"]["input_tokens"] == 1200
+    assert sessions["s-settled"]["input_tokens"] == 7500
 
 
 def test_activity_aux_rows_window_on_their_own_last_seen(store):

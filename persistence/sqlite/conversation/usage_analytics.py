@@ -28,58 +28,62 @@ def _scoped(before: str, after: str = "", *, alias: str = "s.") -> tuple[str, st
 
 
 # ── the fork's activity-windowed dashboard statements ────────────────────────
-# ``COALESCE(last_activity_at, started_at)`` is the session's last activity: the panel windows (and
-# buckets) on it because a long-lived session is still spending today. The invoice-first ``cost``
-# takes a session's actual charge when it has one and its estimate otherwise, so per-model rows add
-# up to ``total_cost``; the aux statement windows on the usage row's own ``last_seen``.
-_ACTIVITY = "COALESCE(last_activity_at, started_at)"
+# Every statement reads the per-call usage rows (``session_model_usage``), windowed on the row's own
+# ``last_seen``: the ``sessions`` row keeps ONE lifetime token total and only the session's CURRENT
+# (model, provider) route, so grouping it by model charged a long-lived, model-switched session's
+# whole history (and its earlier provider's billed cost) to whichever model ran last. The usage rows
+# are accumulated per (model, provider, mode, task) at call time, so they attribute tokens and cost
+# to the route that actually ran. The invoice-first ``cost`` takes a row's actual charge when it has
+# one and its estimate otherwise, so per-model rows add up to ``total_cost``. Totals cover every row
+# (aux tasks included) so the header equals the sum of the panel's rows.
+_ACTIVITY_INVOICE_FIRST = (
+    "COALESCE(SUM(CASE WHEN COALESCE(u.actual_cost_usd, 0) > 0"
+    " THEN u.actual_cost_usd ELSE COALESCE(u.estimated_cost_usd, 0) END), 0)"
+)
 
-_ACTIVITY_DAILY_SQL = f"""
-            SELECT date({_ACTIVITY}, 'unixepoch', 'localtime') as day,
-                   SUM(input_tokens) as input_tokens,
-                   SUM(output_tokens) as output_tokens,
-                   SUM(cache_read_tokens) as cache_read_tokens,
-                   SUM(reasoning_tokens) as reasoning_tokens,
-                   COALESCE(SUM(estimated_cost_usd), 0) as estimated_cost,
-                   COALESCE(SUM(actual_cost_usd), 0) as actual_cost,
-                   COUNT(*) as sessions,
-                   SUM(COALESCE(api_call_count, 0)) as api_calls
-            FROM sessions WHERE {_ACTIVITY} > ?
+_ACTIVITY_DAILY_SQL = """
+            SELECT date(u.last_seen, 'unixepoch', 'localtime') as day,
+                   SUM(u.input_tokens) as input_tokens,
+                   SUM(u.output_tokens) as output_tokens,
+                   SUM(u.cache_read_tokens) as cache_read_tokens,
+                   SUM(u.reasoning_tokens) as reasoning_tokens,
+                   COALESCE(SUM(u.estimated_cost_usd), 0) as estimated_cost,
+                   COALESCE(SUM(u.actual_cost_usd), 0) as actual_cost,
+                   COUNT(DISTINCT u.session_id) as sessions,
+                   SUM(COALESCE(u.api_call_count, 0)) as api_calls
+            FROM session_model_usage u WHERE u.last_seen > ?
             GROUP BY day ORDER BY day
         """
 
 _ACTIVITY_BY_MODEL_SQL = f"""
-            SELECT model,
-                   COALESCE(billing_provider, '') as provider,
-                   SUM(input_tokens) as input_tokens,
-                   SUM(output_tokens) as output_tokens,
-                   COALESCE(SUM(cache_read_tokens), 0) as cache_read_tokens,
-                   COALESCE(SUM(cache_write_tokens), 0) as cache_write_tokens,
-                   COALESCE(SUM(reasoning_tokens), 0) as reasoning_tokens,
-                   COALESCE(SUM(estimated_cost_usd), 0) as estimated_cost,
-                   COALESCE(SUM(actual_cost_usd), 0) as actual_cost,
-                   COALESCE(SUM(CASE WHEN COALESCE(actual_cost_usd, 0) > 0
-                                     THEN actual_cost_usd
-                                     ELSE COALESCE(estimated_cost_usd, 0) END), 0) as cost,
-                   COUNT(*) as sessions,
-                   SUM(COALESCE(api_call_count, 0)) as api_calls
-            FROM sessions WHERE {_ACTIVITY} > ? AND model IS NOT NULL
-            GROUP BY model, provider ORDER BY SUM(input_tokens) + SUM(output_tokens) DESC
+            SELECT u.model,
+                   COALESCE(u.billing_provider, '') as provider,
+                   SUM(u.input_tokens) as input_tokens,
+                   SUM(u.output_tokens) as output_tokens,
+                   COALESCE(SUM(u.cache_read_tokens), 0) as cache_read_tokens,
+                   COALESCE(SUM(u.cache_write_tokens), 0) as cache_write_tokens,
+                   COALESCE(SUM(u.reasoning_tokens), 0) as reasoning_tokens,
+                   COALESCE(SUM(u.estimated_cost_usd), 0) as estimated_cost,
+                   COALESCE(SUM(u.actual_cost_usd), 0) as actual_cost,
+                   {_ACTIVITY_INVOICE_FIRST} as cost,
+                   COUNT(DISTINCT u.session_id) as sessions,
+                   SUM(COALESCE(u.api_call_count, 0)) as api_calls
+            FROM session_model_usage u
+            WHERE u.last_seen > ? AND u.task = '' AND u.model IS NOT NULL
+            GROUP BY u.model, provider ORDER BY SUM(u.input_tokens) + SUM(u.output_tokens) DESC
         """
 
 _ACTIVITY_TOTALS_SQL = f"""
-            SELECT SUM(input_tokens) as total_input,
-                   SUM(output_tokens) as total_output,
-                   SUM(cache_read_tokens) as total_cache_read,
-                   SUM(reasoning_tokens) as total_reasoning,
-                   COALESCE(SUM(estimated_cost_usd), 0) as total_estimated_cost,
-                   COALESCE(SUM(actual_cost_usd), 0) as total_actual_cost,
-                   COALESCE(SUM(CASE WHEN COALESCE(actual_cost_usd, 0) > 0
-                                     THEN actual_cost_usd
-                                     ELSE COALESCE(estimated_cost_usd, 0) END), 0) as total_cost,
-                   COUNT(*) as total_sessions,
-                   SUM(COALESCE(api_call_count, 0)) as total_api_calls
-            FROM sessions WHERE {_ACTIVITY} > ?
+            SELECT SUM(u.input_tokens) as total_input,
+                   SUM(u.output_tokens) as total_output,
+                   SUM(u.cache_read_tokens) as total_cache_read,
+                   SUM(u.reasoning_tokens) as total_reasoning,
+                   COALESCE(SUM(u.estimated_cost_usd), 0) as total_estimated_cost,
+                   COALESCE(SUM(u.actual_cost_usd), 0) as total_actual_cost,
+                   {_ACTIVITY_INVOICE_FIRST} as total_cost,
+                   COUNT(DISTINCT u.session_id) as total_sessions,
+                   SUM(COALESCE(u.api_call_count, 0)) as total_api_calls
+            FROM session_model_usage u WHERE u.last_seen > ?
         """
 
 _ACTIVITY_AUX_SQL = """
@@ -376,25 +380,49 @@ class SQLiteUsageAnalytics:
 
     # ── activity-windowed dashboard reads (fork) ──────────────────────────────
     #
-    # The window and the day bucket are the session's last ACTIVITY, not its start, and the
-    # per-model rows carry the invoice-first ``cost`` so they sum to ``total_cost``; the aux read
-    # windows on the usage row's own ``last_seen``. See the protocol (persistence/conversation/usage.py)
-    # for the key sets.
+    # The window and the day bucket are the usage row's own last write (``last_seen``), and every
+    # statement reads the per-call ``session_model_usage`` rows so a model-switched session's tokens
+    # and billed cost stay on the (model, provider) that ran each call. The per-model rows carry the
+    # invoice-first ``cost`` so they sum to ``total_cost``. See the protocol
+    # (persistence/conversation/usage.py) for the key sets.
 
     def activity_daily_usage(self, *, active_after: float) -> list[dict[str, JsonValue]]:
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
-            return [dict(r) for r in conn.execute(_ACTIVITY_DAILY_SQL, (active_after,)).fetchall()]
+            try:
+                return [dict(r) for r in conn.execute(_ACTIVITY_DAILY_SQL, (active_after,)).fetchall()]
+            except sqlite3.OperationalError as exc:
+                if not schema_not_built(exc):
+                    raise
+                return []  # a store from before the per-call usage rows
 
-    def activity_session_usage_by_model(self, *, active_after: float) -> list[dict[str, JsonValue]]:
+    def activity_call_usage_by_model(self, *, active_after: float) -> list[dict[str, JsonValue]]:
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
-            return [dict(r) for r in conn.execute(_ACTIVITY_BY_MODEL_SQL, (active_after,)).fetchall()]
+            try:
+                return [dict(r) for r in conn.execute(_ACTIVITY_BY_MODEL_SQL, (active_after,)).fetchall()]
+            except sqlite3.OperationalError as exc:
+                if not schema_not_built(exc):
+                    raise
+                return []  # a store from before the per-call usage rows
 
-    def activity_session_usage_totals(self, *, active_after: float) -> dict[str, JsonValue]:
+    def activity_call_usage_totals(self, *, active_after: float) -> dict[str, JsonValue]:
         holder = self._store.holder()
         with refusals(holder), holder._read_ctx() as conn:
-            return dict(conn.execute(_ACTIVITY_TOTALS_SQL, (active_after,)).fetchone())
+            try:
+                row = conn.execute(_ACTIVITY_TOTALS_SQL, (active_after,)).fetchone()
+            except sqlite3.OperationalError as exc:
+                if not schema_not_built(exc):
+                    raise
+                row = None  # a store from before the per-call usage rows
+            totals = dict(row) if row is not None else {k: 0 for k in (
+                "total_input", "total_output", "total_cache_read", "total_reasoning",
+                "total_estimated_cost", "total_actual_cost", "total_cost",
+                "total_sessions", "total_api_calls")}
+            for key, value in totals.items():
+                if key in ("total_estimated_cost", "total_actual_cost", "total_cost") and value is None:
+                    totals[key] = 0
+            return totals
 
     def activity_auxiliary_usage_by_model_task(self, *, active_after: float) -> list[dict[str, JsonValue]]:
         holder = self._store.holder()

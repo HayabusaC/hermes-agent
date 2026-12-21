@@ -235,25 +235,28 @@ class UsageAnalytics(Protocol):
         """Per-call usage rows with a task of the sessions grouped by (``model``, ``task``, ``billing_provider``), ordered by input plus output tokens descending, ties unordered: the four token sums, ``estimated_cost``, ``sessions`` (distinct), ``api_calls`` and ``last_used_at``. ``[]`` on a store that predates the task dimension."""
         ...
 
-    # ── activity-windowed dashboard reads (fork): sessions active after ``active_after`` ───────
+    # ── activity-windowed dashboard reads (fork): usage rows written after ``active_after`` ─────
     #
-    # Same reads, windowed on the session's LAST ACTIVITY (``COALESCE(last_activity_at, started_at)``)
-    # instead of its start: a conversation opened days ago that is still spending belongs in the
-    # window, and the panel's default 1-day view would otherwise drop every long-lived session. The
-    # per-model rows also carry the invoice-first ``cost`` (a settled session contributes its actual
-    # charge, never its estimate too) so the rows sum to ``total_cost``, and the aux read windows on
-    # the usage row's own ``last_seen`` (an aux call happens throughout a session).
+    # These read the per-call usage rows (``session_model_usage``), windowed on the row's own
+    # ``last_seen`` instead of its session's ``started_at``: a conversation opened days ago that is
+    # still spending belongs in the window, and the panel's default 1-day view would otherwise drop
+    # every long-lived session. They do NOT window the ``sessions`` row: that row holds one lifetime
+    # token total and only the session's CURRENT (model, provider) route, so a model-switched session
+    # charged its whole history (and its earlier provider's billed cost) to the model that ran last.
+    # The per-model rows carry the invoice-first ``cost`` (a row's actual charge when it has one,
+    # never its estimate too) so the rows sum to ``total_cost``; the totals cover every row (aux
+    # tasks included) so the headline equals the sum of the panel's rows.
 
     def activity_daily_usage(self, *, active_after: float) -> list[dict[str, JsonValue]]:
-        """Sessions active after ``active_after`` grouped by the local calendar day of their last activity (``day``, ``YYYY-MM-DD``), ordered by day: ``input_tokens``, ``output_tokens``, ``cache_read_tokens``, ``reasoning_tokens``, ``estimated_cost`` and ``actual_cost`` (0 when unset), ``sessions`` and ``api_calls``."""
+        """Per-call usage rows with ``last_seen`` after ``active_after`` grouped by the local calendar day of that ``last_seen`` (``day``, ``YYYY-MM-DD``), ordered by day: ``input_tokens``, ``output_tokens``, ``cache_read_tokens``, ``reasoning_tokens``, ``estimated_cost`` and ``actual_cost`` (0 when unset), ``sessions`` (distinct) and ``api_calls``. ``[]`` on a store that predates the per-call usage rows."""
         ...
 
-    def activity_session_usage_by_model(self, *, active_after: float) -> list[dict[str, JsonValue]]:
-        """Sessions active after ``active_after`` with a model (an empty model is its own group) grouped by (``model``, ``provider`` — the stored ``billing_provider``, empty when unset), ordered by input plus output tokens descending, ties unordered: the four token sums and ``cache_write_tokens``, ``estimated_cost``, ``actual_cost``, ``cost`` (per session the actual charge when set, else the estimate, summed), ``sessions`` and ``api_calls``."""
+    def activity_call_usage_by_model(self, *, active_after: float) -> list[dict[str, JsonValue]]:
+        """Main-loop per-call usage rows (no task) with ``last_seen`` after ``active_after`` and a model (an empty model is its own group) grouped by (``model``, ``provider`` — the stored ``billing_provider``, empty when unset), ordered by input plus output tokens descending, ties unordered: the four token sums and ``cache_write_tokens``, ``estimated_cost``, ``actual_cost``, ``cost`` (per row the actual charge when set, else the estimate, summed), ``sessions`` (distinct) and ``api_calls``. ``[]`` on a store that predates the per-call usage rows."""
         ...
 
-    def activity_session_usage_totals(self, *, active_after: float) -> dict[str, JsonValue]:
-        """One row over the sessions active after ``active_after``: ``total_input``, ``total_output``, ``total_cache_read``, ``total_reasoning``, ``total_estimated_cost`` and ``total_actual_cost`` (0 when unset), ``total_cost`` (the same invoice-first rule applied per session, then summed), ``total_sessions`` and ``total_api_calls``."""
+    def activity_call_usage_totals(self, *, active_after: float) -> dict[str, JsonValue]:
+        """One row over every per-call usage row (aux tasks included) with ``last_seen`` after ``active_after``: ``total_input``, ``total_output``, ``total_cache_read``, ``total_reasoning``, ``total_estimated_cost`` and ``total_actual_cost`` (0 when unset), ``total_cost`` (the same invoice-first rule applied per row, then summed), ``total_sessions`` (distinct) and ``total_api_calls``. Zeros on a store that predates the per-call usage rows."""
         ...
 
     def activity_auxiliary_usage_by_model_task(self, *, active_after: float) -> list[dict[str, JsonValue]]:

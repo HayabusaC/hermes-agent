@@ -122,33 +122,24 @@ def _get_usage_analytics(days: int = 30, profile: Optional[str] = None):
     try:
         cutoff = time.time() - (days * 86400)
         analytics = persistence.usage_analytics
-        # Windowed on the session's last ACTIVITY, not its start: a conversation opened days ago that
-        # is still spending belongs in the window (the default view is 1 day). Local calendar day,
-        # per-row (DST-correct), the same day /insights uses (agent/insights.py).
+        # Windowed on the per-call usage rows' own last write (``last_seen``), not the sessions
+        # row: a conversation opened days ago that is still spending belongs in the window, and a
+        # session that switched models must attribute each call (and its billed cost) to the
+        # route that ran, not to the session's final model.
         daily = analytics.activity_daily_usage(active_after=cutoff)
-        by_model = analytics.activity_session_usage_by_model(active_after=cutoff)
+        by_model = analytics.activity_call_usage_by_model(active_after=cutoff)
 
-        # Fold in auxiliary usage (vision, compression, ...) from session_model_usage.
-        # Aux calls never touch the sessions counters, so this is add-only — no double count.
+        # Fold in auxiliary usage (vision, compression, ...) from session_model_usage, split by
+        # task. Aux calls never touch the sessions counters, so this is add-only — no double count.
         # Without it the models list shows only the main agent model even when aux models are actively
         # burning tokens (issue #23270).
         aux_rows = _aux_usage_rows(persistence, cutoff)
         by_model = _merge_aux_into_by_model(by_model, aux_rows)
 
-        totals = analytics.activity_session_usage_totals(active_after=cutoff)
+        # Totals cover every per-call row (aux tasks included) with the same invoice-first cost,
+        # so the headline equals the sum of the per-model rows beneath it — tokens and cost alike.
+        totals = analytics.activity_call_usage_totals(active_after=cutoff)
         by_model = _normalize_by_model(by_model)
-
-        # Auxiliary calls (background review, title generation, approval summaries,
-        # compression …) are real spend that only lives in session_model_usage: the
-        # sessions counters never see them. The per-model rows fold them in, so the
-        # headline total MUST too — otherwise the rows sum to more than the total
-        # they sit under (the rows looked "wrong" while the total was the one that
-        # was incomplete). Aux usage is never invoice-settled, so its estimate is
-        # its cost.
-        aux_cost = sum(float(row.get("estimated_cost") or 0) for row in aux_rows)
-        if aux_cost:
-            totals["total_cost"] = (totals.get("total_cost") or 0) + aux_cost
-            totals["total_estimated_cost"] = (totals.get("total_estimated_cost") or 0) + aux_cost
 
         usage = InsightsEngine(None, persistence=persistence).get_usage_breakdown(days=days)
 

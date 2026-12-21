@@ -466,7 +466,17 @@ def _block_ids(block: dict[str, Any] | None) -> list[tuple[str, dict[str, Any]]]
 def get_curated_openrouter_models() -> list[tuple[str, str]] | None:
     """OpenRouter's curated ``[(id, description), ...]`` from the manifest."""
     rows = _block_ids(_get_provider_block("openrouter"))
-    return [(mid, str(m.get("description") or "")) for mid, m in rows] or None
+    items = [(mid, str(m.get("description") or "")) for mid, m in rows]
+    if not items:
+        return None
+    try:
+        from hermes_cli.provider_model_filters import filter_model_ids
+
+        allowed = set(filter_model_ids("openrouter", [mid for mid, _ in items]))
+        items = [(mid, desc) for mid, desc in items if mid in allowed]
+    except Exception:
+        logger.debug("OpenRouter curated filter failed", exc_info=True)
+    return items or None
 
 
 def get_curated_nous_models() -> list[str] | None:

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-21T03:16:08Z",
+  "updated_at": "2026-12-21T03:30:07Z",
   "metadata": {
     "source": "hermes-agent repo",
     "docs": "https://hermes-agent.nousresearch.com/docs/reference/model-catalog"
@@ -736,26 +736,6 @@
         {
           "id": "aion-labs/aion-3.0-mini",
           "description": ""
-        },
-        {
-          "id": "openrouter/auto",
-          "description": ""
-        },
-        {
-          "id": "openrouter/auto-beta",
-          "description": ""
-        },
-        {
-          "id": "openrouter/auto-code",
-          "description": ""
-        },
-        {
-          "id": "openrouter/free",
-          "description": "free router"
-        },
-        {
-          "id": "openrouter/pareto-code",
-          "description": "auto-routes to cheapest coder meeting openrouter.min_coding_score"
         },
         {
           "id": "ibm-granite/granite-4.2-8b",

@@ -89,9 +89,7 @@ OPENROUTER_MODELS: list[tuple[str, str]] = [
         "inclusionai/ling-3.2-flash", "inclusionai/ling-3.1-flash", "thinkingmachines/inkling",
         "thinkingmachines/inkling-2-mini", "thinkingmachines/inkling-2-small", "thinkingmachines/inkling-small",
         "aion-labs/aion-3.5", "aion-labs/aion-3.5-mini", "aion-labs/aion-3.0",
-        "aion-labs/aion-3.0-mini", "openrouter/auto", "openrouter/auto-beta",
-        "openrouter/auto-code", "openrouter/free", "openrouter/pareto-code",
-        "ibm-granite/granite-4.2-8b", "prime-intellect/intellect-4",
+        "aion-labs/aion-3.0-mini",                 "ibm-granite/granite-4.2-8b", "prime-intellect/intellect-4",
     )
 ]
 

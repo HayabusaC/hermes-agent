@@ -743,6 +743,9 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
                     max_out = profile_limits.get_max_tokens(model)
                 except Exception:
                     context = max_out = None
+            from hermes_cli.model_context_display import display_context_window
+
+            context = context or display_context_window(slug, model, profile_limits, row.get("api_url") or "")
             if not context or not max_out:
                 # Every provider, not just plugin profiles: models.dev carries the
                 # window for vendor-hosted models. Registry-only read, no network.

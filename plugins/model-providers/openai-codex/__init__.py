@@ -58,10 +58,6 @@ class OpenAICodexProfile(ProviderProfile):
             "cache_write": write or 0.0,
         }
 
-    def account_usage_policy(self) -> dict[str, str]:
-        """Show the Codex quota windows as a persistent heading, matching Antigravity (ACP)."""
-        return {"display_mode": "persistent"}
-
     def get_usage_cost(self, model: str, usage):
         """Codex's shape: ``status="included"`` plus the equivalent list-price estimate.
 

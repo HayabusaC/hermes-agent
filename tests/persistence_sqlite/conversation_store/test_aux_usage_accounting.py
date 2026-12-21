@@ -346,7 +346,7 @@ class TestAnalyticsAuxRows:
         record_auxiliary_usage(
             db,
             "s1", "compression", model="main-model",
-            billing_provider="nous", input_tokens=200, output_tokens=20,
+            billing_provider="nous", input_tokens=200, output_tokens=20, cache_read_tokens=400,
         )
 
         from persistence_assembly import open_persistence_reader
@@ -366,8 +366,9 @@ class TestAnalyticsAuxRows:
         # vision-only model surfaces as its own entry
         assert "vision-model" in by_name
         assert by_name["vision-model"]["input_tokens"] == 300
-        # compression folded into the main model's totals
+        # compression folded into the main model's totals, cache read included
         assert by_name["main-model"]["input_tokens"] == 1200
+        assert by_name["main-model"]["cache_read_tokens"] == 400
         assert by_name["main-model"]["api_calls"] == 2
 
         tasks = _aux_task_summary(aux)

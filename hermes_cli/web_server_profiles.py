@@ -339,7 +339,10 @@ def _plugin_terminal_backend_rows() -> list[dict[str, str]]:
 
 
 # Token / cost analytics helpers.
-_AUX_COUNTERS = ("input_tokens", "output_tokens", "estimated_cost", "api_calls")
+# Every counter the aux read carries, so the folded per-model rows sum to the totals (aux calls
+# read the cache too: background review / prompt suggestion run with the session's full prompt).
+_AUX_COUNTERS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+                 "reasoning_tokens", "estimated_cost", "api_calls")
 
 
 def _token_volume(row: dict[str, Any]) -> Any:
@@ -395,8 +398,7 @@ def _aux_task_summary(aux_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_task: dict[str, dict[str, Any]] = {}
     for aux in aux_rows:
         task = aux.get("task") or ""
-        d = by_task.setdefault(task, {"task": task, "input_tokens": 0, "output_tokens": 0,
-                                      "estimated_cost": 0, "api_calls": 0, "models": []})
+        d = by_task.setdefault(task, {"task": task, **{k: 0 for k in _AUX_COUNTERS}, "models": []})
         for key in _AUX_COUNTERS:
             d[key] += aux.get(key) or 0
         model = aux.get("model") or "unknown"

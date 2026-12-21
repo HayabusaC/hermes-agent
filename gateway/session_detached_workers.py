@@ -136,9 +136,15 @@ def read_resume_slots(authority):
     return slots
 
 
+def _log_drain_failure(task):
+    """A dead pump is the one failure this module must never swallow."""
+    if task.cancelled() or task.exception() is None:
+        return
+    logging.getLogger(__name__).error('Session drain task died: %r', task.exception())
+
+
 def start_reserved_resume_slots(authority):
     """Transfer each reservation to its drain in the current event-loop turn."""
-    from gateway.session_authority import _log_drain_failure
     from gateway.session_runtime_workers import persist_work_count
     if not authority.detached_resume_slots:
         return

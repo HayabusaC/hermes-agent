@@ -171,7 +171,10 @@ def test_codex_ultrafast_request_uses_the_wire_slug_and_keeps_subscription_accou
     assert wire["service_tier"] == "ultrafast"
     assert wire["model"] == model.removeprefix("openai/").removesuffix("-900k")
     cost = estimate_usage_cost(model, _usage(1_000, "ultrafast"), provider="openai-codex", base_url=base_url)
-    assert cost.status == "included" and cost.pricing_version == "included-route"
+    # Fork: Codex stays subscription-included but reports the equivalent OpenAI list price (the
+    # Ultrafast tier here), like the Antigravity included-route estimate.
+    assert cost.status == "included" and cost.pricing_version.startswith("openai-")
+    assert cost.amount_usd > 0
 
 
 def test_codex_stream_assembler_keeps_the_served_tier():

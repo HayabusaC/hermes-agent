@@ -521,7 +521,7 @@ class TestSubscriptionIncludedNotes:
     """Subscription-included costs should carry a note clarifying no invoice."""
 
     def test_included_cost_has_note(self):
-        """estimate_usage_cost for subscription-included route includes a note."""
+        """Codex usage stays subscription-included but carries the equivalent list-price estimate."""
         # openai-codex is subscription_included
         usage = CanonicalUsage(
             input_tokens=1000,
@@ -531,13 +531,26 @@ class TestSubscriptionIncludedNotes:
             reasoning_tokens=0,
         )
         result = estimate_usage_cost(
-            "gpt-5.4-mini",
+            "gpt-6.2-astra",
             usage,
             provider="openai-codex",
         )
         assert result.status == "included"
-        assert result.amount_usd == Decimal(0)
-        assert len(result.notes) > 0
+        # $8/M in + $40/M out, the official list price the Models page shows for the row.
+        assert result.amount_usd == Decimal("0.028")
+        assert result.source == "official_docs_snapshot"
+        assert any("list price" in note for note in result.notes)
+
+    def test_codex_alias_prices_as_its_base_model(self):
+        """Hermes-side Codex aliases price at the base model's list price, same as the Models page."""
+        from providers import get_provider_profile
+
+        usage = CanonicalUsage(input_tokens=1000, output_tokens=500)
+        for model in ("gpt-6.2-astra", "gpt-6.2-astra-900k", "openai/gpt-6.2-astra-persistent"):
+            result = estimate_usage_cost(model, usage, provider="openai-codex")
+            assert result.status == "included" and result.amount_usd == Decimal("0.028"), model
+        pricing = get_provider_profile("openai-codex").get_model_pricing("gpt-6.2-astra-900k")
+        assert pricing == {"input": 8.0, "output": 40.0, "cache_read": 0.4, "cache_write": 10.0}
 
 
 def test_normalize_usage_reads_kimi_top_level_cached_tokens():

@@ -139,7 +139,12 @@ export function PersistentUsageHeading({ provider, menu }: { provider: ModelOpti
   const close = () => setMode(null)
   const usage = provider.usage
   const { danger, precision, showUnavailable, warn } = persistentUsageDisplay(usage)
-  const window0 = usage?.windows?.[0]
+  // Every live window (a weekly and a 5-hour bucket, say), in the order the provider sent them;
+  // a window whose reset already passed is no longer a current limit.
+  const windows = (usage?.windows ?? []).filter(
+    w => finite(w.used_percent) && (!w.resets_at || Date.parse(w.resets_at) > Date.now())
+  )
+  const window0 = windows[0]
   const used = window0?.used_percent
   const reset = window0?.resets_at ? Date.parse(window0.resets_at) : NaN
 
@@ -147,7 +152,7 @@ export function PersistentUsageHeading({ provider, menu }: { provider: ModelOpti
     return null // the on-demand read is still in flight
   }
 
-  if (usage?.unavailable || !finite(used) || reset <= Date.now()) {
+  if (usage?.unavailable || !finite(used)) {
     return showUnavailable ? (
       <span className="ml-auto shrink-0 text-xs text-muted-foreground" data-persistent-usage-unavailable="true">
         {copy.usageUnavailable}
@@ -157,8 +162,20 @@ export function PersistentUsageHeading({ provider, menu }: { provider: ModelOpti
 
   const spent = Math.min(100, Math.max(0, used))
   const remaining = 100 - spent
-  const tone = spent >= danger ? 'text-ds-danger' : spent >= warn ? 'text-ds-warning' : 'text-ds-success'
+  const toneFor = (percent: number) =>
+    percent >= danger ? 'text-ds-danger' : percent >= warn ? 'text-ds-warning' : 'text-ds-success'
+  const tone = toneFor(spent)
   const label = usage?.summary_label || window0?.label || provider.name
+  const resetLabel = (ms: number) =>
+    copy.modelResets(
+      new Date(ms).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short'
+      })
+    )
 
   const shares =
     usage?.model_shares?.filter(item => finite(item.percent) && item.percent > 0 && Boolean(item.model_id)) ?? []
@@ -242,28 +259,43 @@ export function PersistentUsageHeading({ provider, menu }: { provider: ModelOpti
             <Codicon name="close" />
           </button>
         </header>
-        <p className="mb-1 text-muted-foreground">{label}</p>
-        <div className="flex justify-between font-semibold">
-          <span>{copy.allowanceUsed(formatPercent(spent, precision))}</span>
-          <span className={tone}>{copy.allowanceRemaining(formatPercent(remaining, precision))}</span>
-        </div>
-        <span aria-hidden className={cn('mt-1 block h-1.5 overflow-hidden rounded-full bg-foreground/10', tone)}>
-          <span className="block h-full rounded-full bg-current" style={{ width: `${spent}%` }} />
-        </span>
-        {Number.isFinite(reset) && (
-          <p className="mt-2 text-muted-foreground">
-            {copy.modelResets(
-              new Date(reset).toLocaleString(undefined, {
-                month: 'short',
-                day: 'numeric',
-                hour: 'numeric',
-                minute: '2-digit',
-                timeZoneName: 'short'
-              })
-            )}
-          </p>
+        {windows.length > 1 ? (
+          <div className="space-y-3" data-persistent-usage-windows="true">
+            {windows.map(w => {
+              const wUsed = Math.min(100, Math.max(0, w.used_percent as number))
+              const wRemaining = 100 - wUsed
+              const wTone = toneFor(wUsed)
+              const wReset = w.resets_at ? Date.parse(w.resets_at) : NaN
+              return (
+                <div key={w.label}>
+                  <p className="mb-1 text-muted-foreground">{w.label}</p>
+                  <div className="flex justify-between font-semibold">
+                    <span>{copy.allowanceUsed(formatPercent(wUsed, precision))}</span>
+                    <span className={wTone}>{copy.allowanceRemaining(formatPercent(wRemaining, precision))}</span>
+                  </div>
+                  <span aria-hidden className={cn('mt-1 block h-1.5 overflow-hidden rounded-full bg-foreground/10', wTone)}>
+                    <span className="block h-full rounded-full bg-current" style={{ width: `${wUsed}%` }} />
+                  </span>
+                  {Number.isFinite(wReset) && <p className="mt-1 text-muted-foreground">{resetLabel(wReset)}</p>}
+                </div>
+              )
+            })}
+            {spent > 0 && shares.length > 0 && <Shares precision={precision} shares={shares} />}
+          </div>
+        ) : (
+          <>
+            <p className="mb-1 text-muted-foreground">{label}</p>
+            <div className="flex justify-between font-semibold">
+              <span>{copy.allowanceUsed(formatPercent(spent, precision))}</span>
+              <span className={tone}>{copy.allowanceRemaining(formatPercent(remaining, precision))}</span>
+            </div>
+            <span aria-hidden className={cn('mt-1 block h-1.5 overflow-hidden rounded-full bg-foreground/10', tone)}>
+              <span className="block h-full rounded-full bg-current" style={{ width: `${spent}%` }} />
+            </span>
+            {Number.isFinite(reset) && <p className="mt-2 text-muted-foreground">{resetLabel(reset)}</p>}
+            {spent > 0 && shares.length > 0 && <Shares precision={precision} shares={shares} />}
+          </>
         )}
-        {spent > 0 && shares.length > 0 && <Shares precision={precision} shares={shares} />}
       </PopoverContent>
     </Popover>
   )

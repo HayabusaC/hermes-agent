@@ -800,6 +800,8 @@ export type TimelineDisplayMetadata =
       display_text?: string
     }
   | { display_text: string }
+  // Who the row's producer says it is from (display_kinds.py::PRESENTATION_KEY): delivered result (notice) or a person's words (user).
+  | { presentation: 'notice' | 'user'; display_text?: string }
   // The prompt this user turn replies to (HADESK-838); optional, older
   // backends/clients simply carry no quote.
   | { reply_to: { author: 'assistant' | 'user'; excerpt: string; message_id?: string; row_id?: number } }
@@ -858,12 +860,10 @@ export interface SessionMessage {
     | 'model_switch'
     | 'personality_switch'
     | 'process_complete'
+    | 'internal_notification'
     | 'steer'
     | string
-  /**
-   * A backend older than this app can still serve this as unparsed JSON text,
-   * so readers must narrow before indexing into it.
-   */
+  /** Older backends ship this as unparsed JSON text, so readers narrow before indexing into it. */
   display_metadata?: string | TimelineDisplayMetadata
   role: 'assistant' | 'system' | 'tool' | 'user'
   /**

@@ -74,6 +74,33 @@ jobs:
         with:
           command: pnpm install --frozen-lockfile
 
+      # Light ships a portable Git so its commands work without an install: the
+      # packaging hook (scripts/before-build.mjs::assertLightGit) refuses any
+      # build whose build/portable-git.sfx is not the artifact pinned in
+      # pm/lock.json, and scripts/bundles/desktop.py normally stages it. This
+      # workflow calls electron-builder directly, so stage the same file here.
+      - name: Stage the pinned portable Git
+        shell: pwsh
+        run: |
+          $git = (Get-Content pm/lock.json -Raw | ConvertFrom-Json).packages.git
+          $art = $git.artifacts.'win32-x64'
+          $dest = 'apps/desktop/build/portable-git.sfx'
+          New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null
+          $ok = $false
+          for ($i = 1; $i -le 3; $i++) {
+            try {
+              Invoke-WebRequest -Uri $art.url -OutFile $dest -UseBasicParsing
+              $sha = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+              if ($sha -eq $art.sha256.ToLower()) { $ok = $true; break }
+              Write-Warning "sha256 mismatch for $($art.url) (attempt $i): $sha"
+            } catch {
+              Write-Warning "download failed (attempt $i): $_"
+            }
+            Start-Sleep -Seconds 5
+          }
+          if (-not $ok) { throw "could not stage the pinned portable Git from $($art.url)" }
+          "staged $dest ($((Get-Item $dest).Length) bytes, pinned Git $($git.version))"
+
       # apps/desktop/package.json ships version 0.0.0 — upstream injects the real
       # version at release time. Without this, latest.yml also says 0.0.0 and
       # electron-updater can never see a newer build (semver never increases).

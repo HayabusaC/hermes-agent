@@ -31,7 +31,8 @@ class ConfigContext:
 
     def allow_nous_plan(self) -> bool:
         route = self.session_route
-        return route is None or route.provider not in ("", "nous") or route.proven()
+        return (route is None or route.proven()
+                or not _row_follows_session_route("nous", route, self.current_provider, 1))
 
     def with_overrides(
         self, *, current_provider: Optional[str] = None, current_model: Optional[str] = None,
@@ -272,7 +273,9 @@ def build_model_options_payload(
     providers only; it builds no catalog."""
     if picker_usage:
         from hermes_cli.model_picker_usage import on_demand_usage_payload
-        return on_demand_usage_payload(exclude=ctx.session_route.provider) if ctx.session_route else on_demand_usage_payload()
+        route = ctx.session_route
+        return on_demand_usage_payload(
+            skip=lambda slug: route is not None and _row_follows_session_route(slug, route, ctx.current_provider, 1))
     refresh = bool(refresh)
     payload = build_models_payload(
         ctx, explicit_only=bool(explicit_only), include_unconfigured=bool(include_unconfigured),
@@ -347,6 +350,19 @@ def _session_usage(row: dict, route: SessionUsageRoute, requests: list[dict]) ->
         row["usage"] = {"windows": [], "last_known": known}
     elif snapshot and not snapshot_is_stale(snapshot):
         row["usage"] = {"windows": wire_usage_windows(snapshot)}
+    else:
+        row["usage_pending"] = True
+
+
+def _row_follows_session_route(slug: str, route: SessionUsageRoute, current_provider: str, pool_size: int) -> bool:
+    """Whether the chat's own route decides this row's usage, instead of the signed-in logins.
+
+    A pool reads each account under its own credential, so only a route that could be proven and
+    failed (a mirror, a revoked key) hides it. A cold chat has no live route: its own provider's
+    single login stays unclaimed, every other row is unaffected. Plugin routes are never provable."""
+    if not route.provider:
+        return pool_size < 2 and slug == str(current_provider or "").strip().lower()
+    return route.provider == slug and route.provable() and (pool_size < 2 or not route.proven())
 
 
 def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -> None:
@@ -404,15 +420,8 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
         if row.get("is_user_defined") and usage_source_for(slug) is None:
             continue
         route = context.session_route if context else None
-        # The session route owns exactly ONE row: the session's provider. An unproven route
-        # captured with no live agent (a `session_id` whose session is not resident — e.g. right
-        # after a gateway restart) carries an empty provider; matching that empty string against
-        # every slug wiped each provider's own wallet/quota chip from the picker. Fall back to
-        # the picker's current provider for that row only.
-        if route is not None and (
-            (route.provider or str(getattr(context, "current_provider", "") or "").strip().lower()) == slug
-            and (not route.proven() or pooled_sizes.get(slug, 0) < 2)
-        ):
+        if context and route and _row_follows_session_route(
+                slug, route, context.current_provider, pooled_sizes.get(slug, 0)):
             _session_usage(row, route, entry_requests)
             continue
         if row.get("authenticated") is False:
@@ -448,6 +457,8 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
                     refresh_failed=account_usage_refresh_failed(slug))
                 if usage is not None:
                     row["usage"] = usage
+                else:
+                    row["usage_pending"] = True
                 continue
             # After a failed or throttled refresh the last good reading travels apart from the
             # live windows, dated and with its retry time, never as a live gauge.
@@ -456,11 +467,10 @@ def _apply_usage(rows: list[dict], *, context: Optional[ConfigContext] = None) -
                 row["usage"] = {"windows": [], "last_known": last_known}
                 continue
             windows = _wire_windows(snapshot)
-            if windows and not snapshot_is_stale(snapshot):
-                row["usage"] = {"windows": windows}
-            stale = snapshot_is_stale(snapshot)
-            windows = [] if stale else _wire_windows(snapshot)
-            details = [] if stale else list(getattr(snapshot, "details", ()) or ())
+            if snapshot is None or snapshot_is_stale(snapshot):
+                row["usage_pending"] = True
+                continue
+            details = list(getattr(snapshot, "details", ()) or ())
             if windows:
                 row["usage"] = {"windows": windows, **({"details": details} if details else {})}
             elif details:

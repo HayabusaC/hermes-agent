@@ -25,7 +25,7 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Optional
 
@@ -64,7 +64,7 @@ def _cache_path() -> Path:
 
 def _load_cache() -> dict:
     try:
-        return json.loads(_cache_path().read_text(encoding="utf-8"))
+        return json.loads(_cache_path().read_text(encoding="utf-8-sig"))
     except Exception:
         return {}
 
@@ -203,7 +203,7 @@ def deadline_for(scope: str, entry: dict, *, now: Optional[float] = None, turn_i
         if refresh and now - renewed >= refresh:
             started = renewed = now          # unattended turn: renew in place
     _DEADLINES[scope] = (index, started, renewed)
-    return datetime.fromtimestamp(started + budget_seconds, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(started + budget_seconds, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def reset_turn(scope: str) -> None:

@@ -8,7 +8,7 @@ USD_TO_CNY = 7.0
 CURRENCY_MARK = "¥"
 
 
-def cny_from_usd(amount: "Decimal | float | int | None") -> Decimal | None:
+def cny_from_usd(amount: Decimal | float | None) -> Decimal | None:
     if amount is None:
         return None
     value = amount if isinstance(amount, Decimal) else Decimal(str(amount))

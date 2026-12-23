@@ -3,6 +3,8 @@ import type { ConnectionRequestPayload, FreeTierChallengePayload, FreeTierNotice
 import type { ToolResultMetadata } from '@/lib/tool-result-metadata'
 import type { ApprovalKindFields } from '@/types/hermes-approval'
 
+import type { CatalogManagedInstallation, CatalogProvider } from './skill-catalog'
+
 export type StoredToolCallLabels = Record<string, ToolLabel[]>
 
 export interface ConfigFieldSchema {
@@ -1301,16 +1303,16 @@ export interface ProfilesResponse {
   unfinished_deletes?: UnfinishedProfileDelete[]
 }
 
-export interface SkillInfo {
+export interface SkillInfo extends Partial<CatalogManagedInstallation> {
+  provider?: CatalogProvider
   category: string
   description: string
   enabled: boolean
   name: string
   /** Total observed activity (use + view + patch). Absent on older backends. */
   usage?: number
-  /** 'agent' = learned/local (editable), 'bundled' = ships with Hermes, 'hub' = installed,
-   * 'external' = mounted from skills.external_dirs (externally authored, still editable). */
-  provenance?: 'agent' | 'bundled' | 'external' | 'hub'
+  /** 'agent' = learned/local (editable), 'bundled' = ships with Hermes, 'hub' = installed, 'external' = mounted from skills.external_dirs. */
+  provenance?: 'agent' | 'bundled' | 'external' | 'hub' | 'provider'
   /** User lock: the AGENT may not change this skill (the user still can). Absent on older backends. */
   locked?: boolean
 }

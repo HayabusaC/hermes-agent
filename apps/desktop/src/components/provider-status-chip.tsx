@@ -114,7 +114,7 @@ function PoolUsageTip({ accounts, copy }: { accounts: PoolAccountView[]; copy: M
   )
 }
 
-/** A low last reading after the refresh failed: said with its age and the next try, muted, never
+/** The last reading after a refresh failed: said with its age and the next try, muted, never
  *  as a live gauge and never as an exhausted plan. */
 function lastKnownChipState(
   last: LastKnownUsageView | null,
@@ -127,14 +127,14 @@ function lastKnownChipState(
 ): ChipState | null {
   const tightest = last?.windows[0]
 
-  if (!last || !tightest || tightest.remaining > USAGE_NOTICE_PERCENT) {
+  if (!last || !tightest) {
     return null
   }
 
   const ago = relativeTime(last.asOfMs, now, locale)
 
   const lines = [
-    copy.usageTip(provider.name),
+    ...(tightest.remaining <= USAGE_NOTICE_PERCENT ? [copy.usageTip(provider.name)] : []),
     ...last.windows.map(w => copy.usageWindow(w.label, w.remaining, reset(w.resetMs))),
     staleAllowanceNote(allowanceCopy, last, now, locale)
   ]
@@ -217,16 +217,16 @@ function useChipState(provider: ModelOptionProvider): ChipState | null {
   // Always show the tightest window (a subscription's remaining quota is information, not only a
   // warning). The "about to hit the limit" header stays conditional: a plan with 96% left must not
   // claim it is running out, so the tooltip lists the windows on their own until it is near.
-  const nearLimit = tightest.remaining <= USAGE_NOTICE_PERCENT
+  const low = tightest.remaining <= USAGE_NOTICE_PERCENT
 
   const lines = [
-    ...(nearLimit ? [copy.usageTip(provider.name)] : []),
+    ...(low ? [copy.usageTip(provider.name)] : []),
     ...windows.map(w => copy.usageWindow(w.label, w.remaining, reset(w.resetMs))),
     ...details
   ]
 
   return {
-    label: copy.usageLeft(tightest.remaining, reset(tightest.resetMs)),
+    label: copy.usageLeft(tightest.remaining, low ? reset(tightest.resetMs) : null),
     remaining: tightest.remaining,
     tip: <span className="whitespace-pre-line">{lines.join('\n')}</span>,
     warn: tightest.remaining <= USAGE_WARN_PERCENT

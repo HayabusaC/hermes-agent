@@ -14,7 +14,7 @@ a legitimate 10-minute wait is not killed by the generic tool deadline.
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from tools.registry import registry, tool_error
 
@@ -23,7 +23,7 @@ MAX_WAIT_SECONDS = 600
 
 
 def _iso_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 CLOCK_SCHEMA = {
@@ -65,7 +65,7 @@ SLEEP_SCHEMA = {
 
 def clock_curr_time() -> str:
     """Current UTC time plus its epoch, for the model's own arithmetic."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     return f"{now.strftime('%Y-%m-%dT%H:%M:%SZ')} (epoch {int(now.timestamp())})"
 

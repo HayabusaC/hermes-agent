@@ -1309,10 +1309,16 @@ def _fs_list_entries(target: Path) -> list[dict[str, Any]]:
             real = _scan_entry_realpath(base, entry)
             if entry.name in _FS_READDIR_HIDDEN or _is_local_sensitive_path(Path(entry.path), stores, real):
                 continue
+            # A symlink to a directory counts as one, so the folder pickers can offer it
+            # (the SSH listing already follows links); a dangling or unreadable link is still a file.
+            try:
+                is_directory = entry.is_dir(follow_symlinks=True)
+            except OSError:
+                is_directory = False
             entries.append({
                 "name": entry.name,
                 "path": str(target / entry.name),
-                "isDirectory": entry.is_dir(follow_symlinks=False),
+                "isDirectory": is_directory,
             })
     entries.sort(key=lambda item: (not item["isDirectory"], item["name"].lower(), item["name"]))
     return entries

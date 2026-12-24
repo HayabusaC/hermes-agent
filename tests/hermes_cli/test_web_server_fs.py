@@ -69,6 +69,30 @@ def test_fs_list_sorts_and_hides_noise(client, tmp_path):
     assert all(entry["name"] not in {".git", "node_modules"} for entry in entries)
 
 
+@pytest.mark.require_symlinks
+def test_fs_list_reports_a_symlinked_directory_as_directory(client, tmp_path):
+    """A symlink to a directory is listed as one so folder pickers can navigate it;
+    a symlink to a file and a dangling link stay files."""
+    root = tmp_path / "home"
+    root.mkdir()
+    real = tmp_path / "real-dir"
+    real.mkdir()
+    (real / "inside.txt").write_text("x")
+    (root / "workspace").symlink_to(real, target_is_directory=True)
+    (root / "a_dir").mkdir()
+    (root / "a.txt").write_text("a")
+    (root / "alias.txt").symlink_to(root / "a.txt")
+    (root / "dangling").symlink_to(tmp_path / "missing")
+
+    response = client.get("/api/fs/list", params={"path": str(root)})
+
+    assert response.status_code == 200
+    entries = response.json()["entries"]
+    assert [entry["name"] for entry in entries] == ["a_dir", "workspace", "a.txt", "alias.txt", "dangling"]
+    assert entries[1] == {"name": "workspace", "path": str(root / "workspace"), "isDirectory": True}
+    assert all(entry["isDirectory"] is False for entry in entries[2:])
+
+
 def test_fs_list_hides_credential_stores_on_ssh_backend(client, monkeypatch):
     """The SSH listing hides the remote home's credential stores, as the local scan does."""
     class FakeSshFs:

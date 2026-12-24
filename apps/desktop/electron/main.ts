@@ -73,7 +73,6 @@ import {
   packagedReleaseChannel
 } from './app-version'
 import { installApplicationMenuAfterFirstWindow } from './application-menu-startup'
-import { registerArchiveUndoShortcut } from './archive-undo-shortcut'
 import { joinBackendApiUrl } from './backend-api-url'
 import { stopBackendChild as stopBackendChildImpl, waitForBackendExit } from './backend-child'
 import {
@@ -131,7 +130,7 @@ import {
 } from './browser-windows'
 import {
   acquirePrimaryOrSecondaryLock,
-  maybeProvisionBundledCliLinks,
+  ensureBundledCliLinks,
   runBundleLaunchGuards,
   runSecondaryBundleHandoff
 } from './bundle-launch-handoff'
@@ -146,6 +145,7 @@ import { CHALLENGE_PARTITION } from './challenge-window'
 import { registerChallengeWindowIpc } from './challenge-window-ipc'
 import { readClipboardImagePng } from './clipboard-image'
 import { registerClipboardTextIpc } from './clipboard-ipc'
+import { createWindowFocusClock, deliverCloseRequest } from './close-request-route'
 import { closeStopFailureMessage, finishWindowsCloseStop, type RuntimeLock } from './close-stop-kill'
 import { isCloudLoginRequired, needsNewSignIn, withCloudSignInSentinel } from './cloud-auth-errors'
 import { shouldAttemptCloudBootCascade } from './cloud-boot-cascade'
@@ -282,7 +282,7 @@ import {
 } from './desktop-uninstall'
 import { describeDevCdpDecision, resolveDevCdpPort } from './dev-cdp'
 import { preReadyDockLaunchSteps } from './dock-launch-order'
-import { editMenuTemplate } from './edit-menu'
+import { editMenuTemplate, registerEditMenuShortcuts } from './edit-menu'
 import { embedHostOrigin } from './embed-host'
 import { installEmbedReferer } from './embed-referer'
 import { createAmbientClaimArbiter } from './event-dedupe'
@@ -444,7 +444,7 @@ import { buildNativeWindowState } from './native-chrome'
 import {
   nativeRefreshUrl,
   type NativeTokenSet,
-  parseTokenResponse,
+  requestNativeTokens,
   resolveLoginStrategy,
   tokenNeedsRefresh
 } from './native-oauth'
@@ -3354,7 +3354,7 @@ async function createPackagedUpdateStrategy(): Promise<UpdaterStrategy | null> {
 
       return electronUpdaterMod.createElectronUpdaterStrategy(
         {
-          channel: resolveUpdaterChannelFromStamp(), light: isLightVariant(),
+          channel: resolveUpdaterChannelFromStamp(), light: isLightVariant(), hermesHome: HERMES_HOME,
           feedBaseUrl: resolveDesktopFeedBaseUrl(), appVersion: app.getVersion(),
           log: rememberLog, emitProgress: emitUpdateProgress,
           beforeInstall: teardownBundledBackend, onInstallFailure: restoreBundledBackend
@@ -4697,7 +4697,7 @@ async function resolveHermesBackend(backendArgs: string[], progress?: typeof adv
   const payload = await runnableBundledPayload(rememberLog, progress)
 
   if (payload) {
-    maybeProvisionBundledCliLinks(payload, suppressBundledCliProvision, rememberLog)
+    await ensureBundledCliLinks(payload, suppressBundledCliProvision, rememberLog, HERMES_HOME)
 
     return {
       kind: 'python',
@@ -5121,6 +5121,7 @@ function fetchJson(url, token, options: any = {}) {
         const { reject: fail, resolve: settle } = withRequestDeadline<unknown>(req, timeoutMs, resolve, reject)
 
         req.on('response', res => {
+          options.onHeaders?.(res.headers)
           wireJsonHttpResponse(res, { conditional, fail, settle, url })
         })
 
@@ -5815,18 +5816,14 @@ function sendBackendExit(payload) {
   webContents.send('hermes:backend-exit', payload)
 }
 
-function sendClosePreviewRequested() {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    return
-  }
-
-  const { webContents } = mainWindow
-
-  if (!webContents || webContents.isDestroyed()) {
-    return
-  }
-
-  webContents.send('hermes:close-preview-requested')
+// ⌘W to the window it was typed in (default: main, for the menu / deep link). See close-request-route.ts.
+function sendClosePreviewRequested(target: BrowserWindow | null = mainWindow) {
+  deliverCloseRequest(target, {
+    // A closing (or superseded) HUD must not send a second ⌘W during its 1.5s close grace.
+    closeHud: win => win === hudWindow && closeHudWindow(),
+    isBrowserPopout: win => windowChrome.kindOf(win) === 'browser',
+    isHud: win => hudWindows.has(win)
+  })
 }
 
 /**
@@ -6180,15 +6177,14 @@ function installDevToolsShortcut(window) {
   })
 }
 
-function installPreviewShortcut(window) {
-  let focusedAt = 0
+// Shared with the guest hook so a ⌘W typed in a page gets the same activation grace.
+const windowFocusClock = createWindowFocusClock<BrowserWindow>()
 
-  window.on('focus', () => {
-    focusedAt = Date.now()
-  })
+function installPreviewShortcut(window) {
+  window.on('focus', () => windowFocusClock.noteFocus(window))
 
   window.webContents.on('before-input-event', (event, input) => {
-    const action = windowAcceleratorAction(input, IS_MAC, Date.now() - focusedAt)
+    const action = windowAcceleratorAction(input, IS_MAC, windowFocusClock.msSinceFocus(window))
 
     // A ⌘W/⌘R that auto-repeats or lands right as focus arrives belongs to
     // the app that just lost focus (#105498). Claim it so the renderer's
@@ -6207,21 +6203,10 @@ function installPreviewShortcut(window) {
     if (action === 'close-tab') {
       event.preventDefault()
 
-      // ⌘W in the HUD is "leave HUD mode", not "close a tab in the app
-      // window". Routing it to the main renderer closed the app's tab out
-      // from under the user while the HUD stayed put; routing it through the
-      // HUD's own close path hands the session back like the exit button.
-      // Keep a closing (or superseded) HUD from sending a second ⌘W to the
-      // hidden main window while its 1.5s close grace is still running.
-      if (hudWindows.has(window)) {
-        if (window === hudWindow && !window.isDestroyed()) {
-          closeHudWindow()
-        }
-
-        return
-      }
-
-      sendClosePreviewRequested()
+      // To THIS window: in the HUD that means "leave HUD mode" (routing it to
+      // main closed the app's tab while the HUD stayed put); a peer or pop-out
+      // closes its own tab, never main's.
+      sendClosePreviewRequested(window)
 
       return
     }
@@ -7031,13 +7016,12 @@ const nativeAccessTokenCoordinator: ReturnType<typeof createNativeAccessTokenCoo
       normalizeBaseUrl: normalizeRemoteBaseUrl,
       storeTokens: _storeNativeTokens,
       tokenNeedsRefresh,
-      refreshGatewayTokens: async (baseUrl, tokens) =>
-        parseTokenResponse(
-          await postJsonNoAuth(
-            nativeRefreshUrl(baseUrl),
-            { refresh_token: tokens.refreshToken, provider: tokens.provider },
-            { timeoutMs: 10_000 }
-          )
+      refreshGatewayTokens: (baseUrl, tokens) =>
+        requestNativeTokens(
+          postJsonNoAuth,
+          nativeRefreshUrl(baseUrl),
+          { refresh_token: tokens.refreshToken, provider: tokens.provider },
+          10_000
         ),
       ...lateCloudTokenRoute(() => hermesCloud.tokenRoute),
       isSavedCloudConnection: baseUrl => isSavedCloudConnectionUrl(baseUrl)
@@ -11180,8 +11164,9 @@ function installPreviewGuestEscapeHatch() {
 
     contents.on('before-input-event', (event, input) => {
       const owner = BrowserWindow.fromWebContents(contents.hostWebContents ?? contents)
+      const msSinceFocus = windowFocusClock.msSinceFocus(owner)
 
-      switch (previewGuestInputAction(input, Boolean(owner?.isFullScreen()))) {
+      switch (previewGuestInputAction(input, Boolean(owner?.isFullScreen()), IS_MAC, msSinceFocus)) {
         case 'exit-fullscreen': {
           event.preventDefault()
 
@@ -11194,7 +11179,15 @@ function installPreviewGuestEscapeHatch() {
 
         case 'close-preview': {
           event.preventDefault()
-          sendClosePreviewRequested()
+          // The guest's own window (never main as a fallback for a lost owner).
+          sendClosePreviewRequested(owner)
+
+          break
+        }
+
+        // Plain ⌘W within FOCUS_GRACE_MS of activation: claim it, do nothing (#105498).
+        case 'swallow': {
+          event.preventDefault()
 
           break
         }
@@ -14522,7 +14515,7 @@ registerPreviewSignins({
 // Registered after the single-instance gate above (like the F12 bridge beside
 // it): the bundle startup test stops at the gate with minimal Electron stubs,
 // so nothing may subscribe to `app` at module-evaluation time.
-registerArchiveUndoShortcut()
+registerEditMenuShortcuts()
 
 ipcMain.on('hermes:f12ShortcutActive', (event, active) => {
   if (active) {
@@ -16742,7 +16735,7 @@ app.whenReady().then(async () => {
       appName: APP_NAME,
       isPackaged: IS_PACKAGED,
       installStamp: INSTALL_STAMP,
-      resourcesPath: process.resourcesPath,
+      hermesHome: HERMES_HOME, resourcesPath: process.resourcesPath,
       log: rememberLog
     })
 

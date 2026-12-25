@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { getUsageAnalytics } from '@/api/models'
 import { cnyFromUsd } from '@/lib/cost-display'
@@ -80,7 +80,17 @@ export function UsageCostPanel() {
   })
 
   const totals = data?.totals
-  const rows = data?.by_model ?? []
+  // Rows are keyed by (model, provider); the backend sends them in token order. Sort by model,
+  // then provider (providerless rows last) so the same model's rows sit together.
+  const rows = useMemo(
+    () =>
+      [...(data?.by_model ?? [])].sort(
+        (left, right) =>
+          left.model.localeCompare(right.model) ||
+          (left.provider || '\uffff').localeCompare(right.provider || '\uffff')
+      ),
+    [data]
+  )
   const total = Number(totals?.total_cost) || rows.reduce(
     (sum, row) => sum + rowCost(row),
     0

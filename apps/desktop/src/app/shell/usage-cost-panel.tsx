@@ -80,14 +80,14 @@ export function UsageCostPanel() {
   })
 
   const totals = data?.totals
-  // Rows are keyed by (model, provider); the backend sends them in token order. Sort by model,
-  // then provider (providerless rows last) so the same model's rows sit together.
+  // Rows are keyed by (model, provider); the backend sends them in token order. Sort by provider
+  // (providerless rows last), then model, so the same provider's rows sit together.
   const rows = useMemo(
     () =>
       [...(data?.by_model ?? [])].sort(
         (left, right) =>
-          left.model.localeCompare(right.model) ||
-          (left.provider || '\uffff').localeCompare(right.provider || '\uffff')
+          (left.provider || '\uffff').localeCompare(right.provider || '\uffff') ||
+          left.model.localeCompare(right.model)
       ),
     [data]
   )

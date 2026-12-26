@@ -99,6 +99,18 @@ test('bundled stamp carries the builder contract and refuses an unstaged payload
   assert.equal(buildStampPayload(baseStamp, { HERMES_DESKTOP_VARIANT: 'light' }, 'darwin', { runtime }).runtime, undefined)
 })
 
+test('Light always names electron-updater so the fork NSIS feed is polled', () => {
+  const mechanism = (platform, tag) =>
+    buildStampPayload(baseStamp, { HERMES_DESKTOP_VARIANT: 'light', ...(tag ? { HERMES_PAYLOAD_TAG: tag } : {}) }, platform)
+      .updateMechanism
+  // Fork Light releases publish latest.yml (desktop-light-nsis.yml) for every tag,
+  // so the NSIS swap keeps polling it instead of going external.
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    assert.equal(mechanism(platform, 'v0.29.0'), 'electron-updater')
+    assert.equal(mechanism(platform), 'electron-updater')
+  }
+})
+
 test('source builds declare the same artifact schema, without a payload', () => {
   const stamp = buildStampPayload(baseStamp, {})
   assert.equal(stamp.payload, 'bootstrap')

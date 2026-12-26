@@ -863,13 +863,12 @@ export interface SessionMessage {
   /** Older backends ship this as unparsed JSON text, so readers narrow before indexing into it. */
   display_metadata?: string | TimelineDisplayMetadata
   role: 'assistant' | 'system' | 'tool' | 'user'
-  /**
-   * Durable `messages.id` from the backend; reactions address this row, not the renderer id (one bubble can
-   * represent several stored rows). The gateway resume path names it `row_id`; the REST transcript path
-   * (`SELECT *`) ships the same value as a numeric `id`.
-   */
+  /** Durable `messages.id` from the backend; reactions address this row, not the renderer id. The gateway
+   *  resume path names it `row_id`; the REST transcript (`SELECT *`) ships numeric `id`. Read both. */
   row_id?: number
   id?: number
+  /** On a resume snapshot's first row: older compacted rows were left out (its byte budget). */
+  archived_truncated?: boolean
   /** Row visibility (0/1; `include_compacted` also serves archived rows) and its rotated-lineage segment. */
   active?: boolean | number
   compacted?: boolean | number
@@ -922,11 +921,8 @@ export interface SessionResumeResult {
     /** Mid-turn redirect corrections, oldest first. The turn's original prompt
      *  stays in `user`; these are the follow-ups typed while it ran. */
     corrections?: string[]
-    /** Parallel to `corrections`: the length of `assistant` already streamed
-     *  when each correction was accepted. Lets a resume rebuild arrival order —
-     *  the correction bubble lands after the output the user had already seen
-     *  and before the output it redirected (#73793). Omitted by older
-     *  gateways. */
+    /** Parallel to `corrections`: `assistant` length when each was accepted. Rebuilds arrival order
+     *  on resume — the correction lands after the output the user saw, before what it redirected (#73793). */
     correction_offsets?: number[]
     /** Display classification of a synthetic starting prompt (`process_complete`,
      *  `async_delegation_complete`, `hidden`, …) — the same typing the persisted
@@ -1953,7 +1949,12 @@ export interface MemoryStatusResponse {
     status: MemoryProviderStatus
   }[]
   builtin_files: { memory: number; user: number }
+  /** Write-approval records waiting for review; absent on older backends. */
+  pending_count?: number
 }
+
+// Pending memory writes live in their own module; re-exported here so the REST type surface stays one import path.
+export type { PendingMemoryApproveResponse, PendingMemoryDiscardResponse, PendingMemoryItem, PendingMemoryOperation, PendingMemoryResponse } from './pending-memory'
 
 /** `GET /api/curator` — background skill-curator status. */
 export interface CuratorStatusResponse {

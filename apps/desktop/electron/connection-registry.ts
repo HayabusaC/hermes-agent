@@ -163,17 +163,19 @@ export function adoptSshOwnerToken(
   return upsertConnection(registry, { ...entry, ownerTokens, token: envelope })
 }
 
-/**
- * A registry entry that failed normalization (#94246). The raw entry is USER
- * DATA — it is preserved verbatim here (and re-persisted on every write)
- * instead of being silently dropped, so a malformed/corrupt entry never
- * requires "delete connections.json" recovery and never loses the user's
- * connection material.
- */
+/** A registry entry that failed normalization (#94246); the raw user data is preserved verbatim and re-persisted so a malformed entry never forces "delete connections.json" recovery. */
 export interface QuarantinedRegistryEntry {
   reason: string
   entry: unknown
 }
+
+/** What the renderer may see of them: the raw entries can carry token envelopes and stay in the file (#94246). */
+export const quarantineNotices = (quarantined: QuarantinedRegistryEntry[] = []): { label: string; reason: string }[] =>
+  quarantined.map(q => {
+    const label = (q?.entry as null | undefined | { label?: unknown })?.label
+
+    return { label: typeof label === 'string' ? label : '', reason: String(q?.reason || 'unknown') }
+  })
 
 /** Upper bound on preserved quarantine entries so a pathological file cannot
  * grow the registry without limit. Oldest-first within one load pass. */

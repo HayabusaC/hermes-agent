@@ -254,16 +254,19 @@ export function buildStampPayload(stamp, env = process.env, platform = process.p
   if (variant === 'bundled') base.receiverProtocol = 1
   if (variant === 'bundled' && platform === 'darwin') base.signedDmg = true
 
+  // Linux bundles ship only an AppImage; the app falls back to external when it runs as anything else.
+  const native = { win32: 'app-installer', darwin: 'electron-updater', linux: 'electron-updater' }[platform]
   const updateMechanism = {
     '': 'self',
     bootstrap: 'self',
     store: 'microsoft-store',
-    // Linux bundles ship only an AppImage; the app falls back to external when it runs as anything else.
-    bundled: { win32: 'app-installer', darwin: 'electron-updater', linux: 'electron-updater' }[platform] || 'external',
+    bundled: native || 'external',
     // macOS Light updates through electron-updater's MacUpdater. Windows
     // Light used to be 'external' (no in-app updater at all); with the NSIS
     // installer target it owns its swap through NsisUpdater
     // (electron/updater/windows-nsis.ts), so both platforms share the value.
+    // Every fork Light release publishes latest.yml as that feed, so unlike
+    // upstream's canary-only feeds ours updates from any release tag.
     light: 'electron-updater'
   }[variant]
   if (!updateMechanism) throw new Error(`Unknown desktop variant: ${variant}`)

@@ -1473,6 +1473,10 @@ def list_sessions_rich(
     # last_read_at is lineage-stamped, so root and tip watermarks agree.
     for s in sessions:
         s["unread"] = session_unread(s)
+    # The per-call ledger is the session's cost truth (mixed routes + aux, invoice-first); the
+    # sessions row's two cost columns only keep the main-loop slice on the last route.
+    from persistence.sqlite.conversation._store.portability import overlay_usage_ledger_cost
+    overlay_usage_ledger_cost(holder, sessions)
     return sessions
 
 

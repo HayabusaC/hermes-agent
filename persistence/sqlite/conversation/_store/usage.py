@@ -2,8 +2,10 @@
 
 
 from __future__ import annotations
+import sqlite3
 import time
 from typing import Any, Optional
+from sqlite_support import schema_not_built
 from persistence.sqlite._holder import StoreHolder
 from persistence.sqlite.conversation._store.sessions import _insert_session_row, _is_explicit_branch_session, _own_profile_name, _session_lineage_root_to_tip
 
@@ -308,12 +310,28 @@ def auxiliary_usage_by_task(holder: StoreHolder, session_id: str) -> dict[str, d
 
 def usage_totals(holder: StoreHolder, *, min_message_count: int = 1, include_archived: bool = False) -> dict[str, float]:
     """Tokens and spend across the whole store (one scan), so the sidebar total does not
-    shrink with paging. Spend prefers the billed figure over the estimate."""
+    shrink with paging. Spend prefers the billed figure over the estimate, per usage row (fork:
+    the per-call ledger, aux tasks included; sessions without usage rows fall back to their row)."""
     where = ["parent_session_id IS NULL", "message_count >= ?"]
     params: list[Any] = [min_message_count]
     if not include_archived:
         where.append("COALESCE(archived, 0) = 0")
-    row = holder._read_one(f"""
+    sql = f"""
+            SELECT COALESCE(SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)), 0),
+                   COALESCE(SUM(COALESCE(
+                       (SELECT SUM(CASE WHEN COALESCE(u.actual_cost_usd, 0) > 0
+                                        THEN u.actual_cost_usd ELSE COALESCE(u.estimated_cost_usd, 0) END)
+                          FROM session_model_usage u WHERE u.session_id = sessions.id),
+                       COALESCE(actual_cost_usd, estimated_cost_usd, 0))), 0)
+              FROM sessions
+             WHERE {' AND '.join(where)}
+            """
+    try:
+        row = holder._read_one(sql, params)
+    except sqlite3.OperationalError as exc:
+        if not schema_not_built(exc):
+            raise
+        row = holder._read_one(f"""
             SELECT COALESCE(SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)), 0),
                    COALESCE(SUM(COALESCE(actual_cost_usd, estimated_cost_usd, 0)), 0)
               FROM sessions

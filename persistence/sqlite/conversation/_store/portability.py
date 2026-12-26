@@ -1,7 +1,9 @@
 """Rich session rows, cron runs, skill-scaffolded sessions and working directories."""
 
 
+import sqlite3
 from typing import Any, Optional
+from sqlite_support import schema_not_built
 from persistence.sqlite._state.keys import (
     CRON_PRINCIPAL_ID, CRON_REQUEST_PREFIX, cron_request_range, cron_run_from_request, legacy_cron_run_job,
     prefix_range,
@@ -13,6 +15,7 @@ from persistence.sqlite._schema_ddl import SCHEMA_SQL
 from persistence.sqlite.conversation._store.core import _session_row_dict
 from persistence.sqlite.conversation._store.sql_common import (
     _PREVIEW_ELIGIBLE_SQL, _PREVIEW_RAW_SELECT, _sql_preview_raw, _sql_session_last_active,
+    _id_chunks, _placeholders,
 )
 from persistence.sqlite.conversation._store.local import POLICY_PREFIX
 from persistence.sqlite.conversation._store.rules import (
@@ -84,6 +87,52 @@ def _rich_row(row) -> dict[str, Any]:
     s = _session_row_dict(row)
     s["preview"] = _shape_preview(s.pop("_preview_raw", ""))
     return s
+
+
+_USAGE_LEDGER_COST_SQL = (
+    "SELECT session_id, COALESCE(SUM(CASE WHEN COALESCE(actual_cost_usd, 0) > 0"
+    " THEN actual_cost_usd ELSE COALESCE(estimated_cost_usd, 0) END), 0) AS cost"
+    " FROM session_model_usage WHERE session_id IN ({placeholders}) GROUP BY session_id"
+)
+
+
+def overlay_usage_ledger_cost(holder: StoreHolder, sessions: list[dict[str, Any]]) -> None:
+    """Put the per-call ledger's resolved cost on listing rows (fork).
+
+    The ``sessions`` row keeps ONE lifetime counter set and only the session's CURRENT
+    ``(model, provider)``: after a ``/model`` switch it still carries the earlier provider's billed
+    ``actual_cost_usd`` beside an estimate from whichever calls the gateway happened to sum, and it
+    never sees auxiliary calls at all. Clients render a session's spend as ``actual || estimated``,
+    so a mixed session dropped one side and every session dropped its aux spend.
+
+    ``session_model_usage`` is the per-call truth: sum its rows invoice-first (a row's actual charge
+    when it has one, else its estimate; aux tasks included) and write that resolved cost to
+    ``estimated_cost_usd`` with ``actual_cost_usd`` cleared, so "billed, else estimated" clients
+    show the whole session's cost. Sessions with no usage rows keep their stored fields (a store
+    that predates the ledger).
+    """
+    if not sessions:
+        return
+    ids = list(dict.fromkeys(str(s["id"]) for s in sessions if s.get("id")))
+    if not ids:
+        return
+    costs: dict[str, float] = {}
+    try:
+        for chunk in _id_chunks(ids):
+            for session_id, cost in holder._read_all(
+                _USAGE_LEDGER_COST_SQL.format(placeholders=_placeholders(chunk)), chunk
+            ):
+                costs[str(session_id)] = float(cost or 0.0)
+    except sqlite3.OperationalError as exc:
+        if not schema_not_built(exc):
+            raise
+        return
+    for s in sessions:
+        cost = costs.get(str(s.get("id")))
+        if cost is None:
+            continue
+        s["estimated_cost_usd"] = cost
+        s["actual_cost_usd"] = None
 
 
 def hydrate_branch_first_messages(holder: StoreHolder, sessions: list[dict[str, Any]]) -> None:
@@ -216,6 +265,7 @@ def _get_session_rich_rows_batch(
         include_preview=include_preview,
     )
     rows = list(map(_rich_row, _read_rows(holder, query, ids)))
+    overlay_usage_ledger_cost(holder, rows)
     if include_preview:
         hydrate_branch_first_messages(holder, rows)
     return {s["id"]: s for s in rows}

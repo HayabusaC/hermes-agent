@@ -1670,6 +1670,8 @@ export interface DesktopConnectionProbeResult {
   baseUrl: string
   reachable: boolean
   authMode: 'oauth' | 'token' | 'unknown'
+  /** The gateway takes a session token, even when `authMode` is `oauth`. */
+  acceptsSessionToken: boolean
   providers: DesktopAuthProvider[]
   version: string | null
   error: string | null

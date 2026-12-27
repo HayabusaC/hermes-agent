@@ -229,7 +229,7 @@ export function PortalStatusBar({ children }: { children?: ReactNode }) {
   }
 
   const frame = (
-    <div data-open={open || undefined} data-slot="portal-status-bar">
+    <div data-modal-inert="" data-open={open || undefined} data-slot="portal-status-bar">
       <PortalStatusBarMenuContext.Provider value={open}>{children}</PortalStatusBarMenuContext.Provider>
       <Tip label={<TipKeybindLabel actionId="view.toggleStatusbar" text={label} />}>
         <button

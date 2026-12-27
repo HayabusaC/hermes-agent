@@ -101,6 +101,7 @@ import { useComposerUndo } from './hooks/use-composer-undo'
 import { useComposerUrlDialog } from './hooks/use-composer-url-dialog'
 import { useComposerVoice } from './hooks/use-composer-voice'
 import { useEmojiCompletions } from './hooks/use-emoji-completions'
+import { useIdleCaret } from './hooks/use-idle-caret'
 import { useComposerMicroActions } from './hooks/use-micro-actions'
 import { useMiddlewareSubmit } from './hooks/use-middleware-submit'
 import { usePromptSuggestion } from './hooks/use-prompt-suggestion'
@@ -313,7 +314,7 @@ function useEditorBlurComposition({
   closeTrigger,
   editorRevisionRef,
   endComposition,
-  flushEditorToDraft,
+  flushCompositionToDraft,
   inputDisabled,
   setComposing,
   voiceConversationActive
@@ -323,7 +324,7 @@ function useEditorBlurComposition({
   closeTrigger: () => void
   editorRevisionRef: { current: number }
   endComposition: (editor: HTMLElement) => void
-  flushEditorToDraft: (target: HTMLDivElement) => void
+  flushCompositionToDraft: (target: HTMLDivElement) => void
   inputDisabled: boolean
   setComposing: (next: boolean) => void
   voiceConversationActive: boolean
@@ -387,7 +388,7 @@ function useEditorBlurComposition({
       // Chinese "你好", Japanese, Korean) never reaches composer state, so
       // `hasComposerPayload` stays false and the send button stays hidden
       // until an unrelated edit forces a sync (#39614).
-      flushEditorToDraft(event.currentTarget)
+      flushCompositionToDraft(event.currentTarget)
     },
     onCompositionStart: (event: FormEvent<HTMLDivElement>) => {
       setComposing(true)
@@ -659,6 +660,7 @@ export const ChatBar = memo(function ChatBar({
     takeDraftRetry
   } = draft
 
+  useIdleCaret(editorRef)
   useComposerScreenshot({ sessionKey: activeQueueSessionKey, focusKey, onAttachImageBlob })
 
   // Undo/redo. The rich editor bypasses Chromium's editing pipeline for speed,
@@ -737,9 +739,7 @@ export const ChatBar = memo(function ChatBar({
   const dropHeldEnterRef = useRef<(() => void) | undefined>(undefined)
 
   const haltRun = useCallback(() => {
-    if (sessionLoading) {
-      return
-    }
+    if (sessionLoading) { return }
 
     // Every explicit halt says so once, whether it came from the Stop button or an Escape.
     announceComposer(t.composer.stopAnnouncement)
@@ -883,7 +883,7 @@ export const ChatBar = memo(function ChatBar({
     resetBrowseState(browseSessionIdRef.current)
   }, [activeQueueSessionKey, setUrlOpen, setUrlValue])
 
-  const { flushEditorToDraft, scheduleFlushEditorToDraft } = useComposerEditorFlush(
+  const { flushCompositionToDraft, flushEditorToDraft, scheduleFlushEditorToDraft } = useComposerEditorFlush(
     syncDraftFromEditor,
     refreshTrigger,
     editorRevisionRef
@@ -1603,7 +1603,7 @@ export const ChatBar = memo(function ChatBar({
     closeTrigger,
     editorRevisionRef,
     endComposition,
-    flushEditorToDraft,
+    flushCompositionToDraft,
     inputDisabled,
     setComposing,
     voiceConversationActive

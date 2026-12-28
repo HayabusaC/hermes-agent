@@ -64,7 +64,6 @@ export function aggregate(item: SubagentProgress, children: readonly SubagentNod
   let maxDepthFromHere = 0
   let inputTokens = item.inputTokens ?? 0
   let outputTokens = item.outputTokens ?? 0
-  let costUsd = item.costUsd ?? 0
   let filesTouched = (item.filesRead?.length ?? 0) + (item.filesWritten?.length ?? 0)
 
   for (const child of children) {
@@ -75,7 +74,6 @@ export function aggregate(item: SubagentProgress, children: readonly SubagentNod
     maxDepthFromHere = Math.max(maxDepthFromHere, child.aggregate.maxDepthFromHere + 1)
     inputTokens += child.aggregate.inputTokens
     outputTokens += child.aggregate.outputTokens
-    costUsd += child.aggregate.costUsd
     filesTouched += child.aggregate.filesTouched
   }
 
@@ -83,7 +81,6 @@ export function aggregate(item: SubagentProgress, children: readonly SubagentNod
 
   return {
     activeCount,
-    costUsd,
     descendantCount,
     filesTouched,
     hotness,
@@ -130,7 +127,6 @@ export function treeTotals(tree: readonly SubagentNode[]): SubagentAggregate {
   let maxDepthFromHere = 0
   let inputTokens = 0
   let outputTokens = 0
-  let costUsd = 0
   let filesTouched = 0
 
   for (const node of tree) {
@@ -141,7 +137,6 @@ export function treeTotals(tree: readonly SubagentNode[]): SubagentAggregate {
     maxDepthFromHere = Math.max(maxDepthFromHere, node.aggregate.maxDepthFromHere + 1)
     inputTokens += node.aggregate.inputTokens
     outputTokens += node.aggregate.outputTokens
-    costUsd += node.aggregate.costUsd
     filesTouched += node.aggregate.filesTouched
   }
 
@@ -149,7 +144,6 @@ export function treeTotals(tree: readonly SubagentNode[]): SubagentAggregate {
 
   return {
     activeCount,
-    costUsd,
     descendantCount,
     filesTouched,
     hotness,

@@ -128,7 +128,7 @@ def _retry_empty(
         n, budget, wait_time, agent.model,
     )
     _budget_note = (
-        " — high-cost request, reduced retry budget"
+        " — large request, reduced retry budget"
         if budget < _empty_guard.DEFAULT_EMPTY_RETRY_BUDGET else ""
     )
     agent._buffer_diagnostic_status(
@@ -154,13 +154,11 @@ def _terminal_empty(agent: Any, assistant_message: Any, finish_reason: str, mess
     """Retries and fallback exhausted: persist the ``(empty)`` sentinel row and return the
     delivery text. Reasoning is never copied into the delivery text here — the persisted row
     keeps the sentinel so later "continue" turns don't replay it and loop on empties."""
-    _streak_cost = _empty_guard.streak_cost_usd(agent)
-    if _streak_cost is not None:
-        from agent.currency import CURRENCY_MARK, USD_TO_CNY
-
+    _streak_tokens = _empty_guard.streak_input_tokens(agent)
+    if _streak_tokens:
         agent._buffer_diagnostic_status(
-            f"ℹ️ Estimated cost of these empty attempts: ~{CURRENCY_MARK}{float(_streak_cost) * USD_TO_CNY:.2f} (input tokens are billed "
-            f"per attempt even when no answer is produced)"
+            f"ℹ️ These empty attempts sent {_streak_tokens:,} input tokens (input counts toward your usage "
+            f"on every attempt, even when no answer is produced)"
         )
     agent._flush_status_buffer()
     reasoning_text = agent._extract_reasoning(assistant_message)

@@ -31,12 +31,11 @@ const makeItem = (overrides: Partial<SubagentProgress> & Pick<SubagentProgress, 
   ...overrides
 })
 
-describe('aggregate: tokens, cost, files, hotness', () => {
-  it('sums tokens and cost across subtree', () => {
+describe('aggregate: tokens, files, hotness', () => {
+  it('sums tokens across subtree', () => {
     const items = [
-      makeItem({ costUsd: 0.01, id: 'p', index: 0, inputTokens: 1000, outputTokens: 500 }),
+      makeItem({ id: 'p', index: 0, inputTokens: 1000, outputTokens: 500 }),
       makeItem({
-        costUsd: 0.005,
         depth: 1,
         id: 'c1',
         index: 0,
@@ -45,7 +44,6 @@ describe('aggregate: tokens, cost, files, hotness', () => {
         parentId: 'p'
       }),
       makeItem({
-        costUsd: 0.008,
         depth: 1,
         id: 'c2',
         index: 1,
@@ -57,7 +55,6 @@ describe('aggregate: tokens, cost, files, hotness', () => {
 
     const tree = buildSubagentTree(items)
     expect(tree[0]!.aggregate).toMatchObject({
-      costUsd: 0.023,
       inputTokens: 1800,
       outputTokens: 800
     })
@@ -141,10 +138,9 @@ describe('fmtCost + fmtTokens', () => {
 })
 
 describe('formatSummary with tokens', () => {
-  it('includes tokens but not cost', () => {
+  it('includes tokens', () => {
     const summary = formatSummary({
       activeCount: 0,
-      costUsd: 0.42,
       descendantCount: 3,
       filesTouched: 0,
       hotness: 0,
@@ -322,7 +318,6 @@ describe('sparkline', () => {
 describe('formatSummary', () => {
   const emptyTotals = {
     activeCount: 0,
-    costUsd: 0,
     descendantCount: 0,
     filesTouched: 0,
     hotness: 0,

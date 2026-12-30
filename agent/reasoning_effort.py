@@ -148,6 +148,12 @@ def gemini_thinking_config(model: Optional[str], reasoning_config: object) -> Op
     return gemini_top_thinking_level(bare, reasoning_config, raw) if raw else None
 
 
+def is_gpt6_family(model: Optional[str]) -> bool:
+    """Any GPT-6.x name, deployment names such as ``gpt-6_prod`` included, with or without ``vendor/``. A name
+    running straight on (``gpt-6o``, ``gpt-6clone``, ``gpt-60``) is another model."""
+    return re.match(r"gpt-6(?![a-z0-9])", (model or "").strip().lower().rsplit("/", 1)[-1]) is not None
+
+
 def is_astra_model(model: Optional[str]) -> bool:
     """Any ``gpt-6[.<version>]-astra`` slug — ``gpt-6-astra``, ``gpt-6.2-astra``, ``gpt-6.3-astra`` and
     later versions, with the Hermes ``-900k`` picker alias, the public-API ``-pro`` variant, and an

@@ -23,6 +23,8 @@ export interface ConfigFieldSchema {
 export interface ConfigSchemaResponse {
   category_order?: string[]
   fields: Record<string, ConfigFieldSchema>
+  /** Keys a save cannot change on that machine (pinned by an administrator); absent on older backends. */
+  locked_keys?: string[]
 }
 
 export interface AudioTranscriptionResponse {
@@ -1923,6 +1925,8 @@ export interface MemoryStatusResponse {
     available: boolean
     configured: boolean
     status: MemoryProviderStatus
+    /** Listed without loading it, so its readiness is not known yet; absent on older backends. */
+    not_loaded?: boolean
   }[]
   builtin_files: { memory: number; user: number }
   /** Write-approval records waiting for review; absent on older backends. */

@@ -1,4 +1,4 @@
-import { REASONING_EFFORTS, type ReasoningEffort } from '@hermes/shared'
+import { DEFAULT_REASONING_EFFORT, REASONING_EFFORTS, type ReasoningEffort } from '@hermes/shared'
 
 import {
   DropdownMenuItem,
@@ -124,7 +124,7 @@ interface ModelEditSubmenuProps {
   contextControl?: ContextControl
   /** Present only on models this account's Codex catalog lists for Daybreak. */
   daybreak?: DaybreakControl
-  /** The profile's configured default effort — what an unset row inherits.
+  /** What an unset row inherits: the model's configured level, else the profile default.
    *  Passed in (not read from a store) so this submenu stays pure. */
   defaultEffort: string
   /** This row's effective reasoning effort (live for the active model, else its
@@ -145,14 +145,17 @@ interface ModelEditSubmenuProps {
   /** This row's model id. */
   model: string
   /** Switch to a specific model id (used to swap base ⇄ -fast variant). */
-  onSelectModel: (model: string) => Promise<boolean | void> | void
+  onSelectModel: (model: string, awaitOutcome?: boolean) => Promise<boolean | void> | void
   /** Report an option change. This submenu is PURE: it never writes to a
    *  session, a preset store, or the gateway itself — the owning surface's
    *  controller decides what an edit means. That's what lets the same submenu
-   *  drive a live chat session and a detached per-task override. */
-  onSetOptions: (patch: { effort?: string; fast?: boolean; serviceTier?: string }) => void
+   *  drive a live chat session and a detached per-task override.
+   *  `rememberOnly`: keep it for the next pick of this model, write nothing to the chat. */
+  onSetOptions: (patch: { effort?: string; fast?: boolean; serviceTier?: string }, rememberOnly?: boolean) => void
   /** Whether this model/route offers Persistent reasoning mode (#168388). */
   persistentSupported?: boolean
+  /** The profile's default effort: what Thinking turns on to when the row's own default is Off. */
+  profileEffort: string
   /** This row's provider slug. */
   provider: string
   /** Whether this model supports reasoning effort. */
@@ -176,6 +179,23 @@ export function ModelEditSubmenu(props: ModelEditSubmenuProps) {
   )
 }
 
+/** What the model IS, before how it is configured: limits and list price. */
+function modelMetaRows(
+  info: ModelEditSubmenuProps['info'],
+  pricing: ModelEditSubmenuProps['pricing']
+): Array<[string, string]> {
+  const compactTokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
+  const rows: Array<[string, string]> = []
+  if (info?.context_window) rows.push(['上下文', compactTokens(info.context_window)])
+  if (info?.max_output) rows.push(['最大输出', compactTokens(info.max_output)])
+  const priceText =
+    pricing && (pricing.input || pricing.output)
+      ? `${pricing.input || '?'} / ${pricing.output || '?'}`
+      : ''
+  if (priceText) rows.push(['价格 $/M', priceText])
+  return rows
+}
+
 /** The options rows themselves, container-free: the catalog mounts them in a
  *  per-row submenu, the composer's reasoning pill in its own top-level menu. */
 export function ModelOptionsContent({
@@ -193,6 +213,7 @@ export function ModelOptionsContent({
   onSelectModel,
   onSetOptions,
   persistentSupported = false,
+  profileEffort,
   reasoning,
   info,
   pricing
@@ -203,20 +224,23 @@ export function ModelOptionsContent({
   const effortValue = resolveReasoningEffort(effort, defaultEffort)
   const clamp = reasoningEffortClamp(effortValue, effortWire)
   const thinkingOn = isThinkingEnabled(effort, defaultEffort)
+  const thinkingOnEffort =
+    [defaultEffort, profileEffort].find(level => isThinkingEnabled(level)) ?? DEFAULT_REASONING_EFFORT
   const showThinkingToggle = reasoning && canDisableReasoning !== false
   const effortChoices = declaredEffortChoices(effortLevels, persistentSupported)
   const checkedEffort = checkedEffortChoice(effortValue, clamp?.wire, effortChoices)
 
-  const setFast = (enabled: boolean) => {
+  const setFast = async (enabled: boolean) => {
     if (fastControl.kind === 'variant') {
-      // Fast is a separate model id. Report the choice so the controller can
-      // record it against the base model, and only swap models now if this is
-      // the active row — inactive edits stay preference-only.
-      onSetOptions({ fast: enabled })
-
-      if (isActive) {
-        void onSelectModel(enabled ? fastControl.fastId : fastControl.baseId)
+      // Fast is a separate model id, so the swap IS the setting: these routes refuse a speed
+      // setting (`fast_unavailable`). An inactive row only remembers the choice; a swap that was
+      // declined, failed or replaced remembers nothing. The answer can come from a dialog after this
+      // menu closed.
+      if (isActive && (await onSelectModel(enabled ? fastControl.fastId : fastControl.baseId, true)) === false) {
+        return
       }
+
+      onSetOptions({ fast: enabled }, true)
 
       return
     }
@@ -228,16 +252,7 @@ export function ModelOptionsContent({
 
   const hasFast = fastControl.kind !== 'none'
   const unsupportedSpeed = fastControl.kind === 'param' && fastControl.canEnable === false
-  // What the model IS, before how it is configured: limits and list price.
-  const compactTokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
-  const metaRows: Array<[string, string]> = []
-  if (info?.context_window) metaRows.push(['上下文', compactTokens(info.context_window)])
-  if (info?.max_output) metaRows.push(['最大输出', compactTokens(info.max_output)])
-  const priceText =
-    pricing && (pricing.input || pricing.output)
-      ? `${pricing.input || '?'} / ${pricing.output || '?'}`
-      : ''
-  if (priceText) metaRows.push(['价格 $/M', priceText])
+  const metaRows = modelMetaRows(info, pricing)
   const ultrafastOn = ultrafastSupported && serviceTier === 'ultrafast'
 
   const fastOn =
@@ -274,7 +289,7 @@ export function ModelOptionsContent({
           <Switch
             checked={thinkingOn}
             className="ml-auto"
-            onCheckedChange={checked => onSetOptions({ effort: checked ? effortValue || defaultEffort : 'none' })}
+            onCheckedChange={checked => onSetOptions({ effort: checked ? thinkingOnEffort : 'none' })}
             size="xs"
           />
         </DropdownMenuItem>
@@ -292,7 +307,7 @@ export function ModelOptionsContent({
       ) : hasFast ? (
         <DropdownMenuItem className={dropdownMenuRow} onSelect={event => event.preventDefault()}>
           {copy.fast}
-          <Switch aria-label={copy.fast} checked={fastOn} className="ml-auto" onCheckedChange={setFast} size="xs" />
+          <Switch aria-label={copy.fast} checked={fastOn} className="ml-auto" onCheckedChange={checked => void setFast(checked)} size="xs" />
         </DropdownMenuItem>
       ) : null}
       {ultrafastSupported ? (

@@ -34,7 +34,7 @@ OPENROUTER_MODELS: list[tuple[str, str]] = [
         "anthropic/claude-opus-4.7", "anthropic/claude-opus-4.6", "anthropic/claude-opus-4.5",
         "anthropic/claude-sonnet-5.6", "anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5", "anthropic/claude-sonnet-4.6",
         "anthropic/claude-sonnet-4.5", "anthropic/claude-haiku-5.5", "anthropic/claude-haiku-4.5",
-        "anthropic/claude-mythos-5.2", "openai/gpt-6.3-astra", "openai/gpt-6.2-astra",
+        "anthropic/claude-mythos-5.2", "openai/gpt-6.3-astra",
         "openai/gpt-6.2-astra-pro", "openai/gpt-6.2-sol", "openai/gpt-6.2-sol-pro",
         "openai/gpt-6.1-sol", "openai/gpt-6.1-terra", "openai/gpt-6-astra",
         "openai/gpt-6-astra-pro", "openai/gpt-6-sol", "openai/gpt-6-luna",
@@ -65,7 +65,7 @@ OPENROUTER_MODELS: list[tuple[str, str]] = [
         "qwen/qwen3-vl-235b-a22b-instruct", "z-ai/glm-5.4", "z-ai/glm-5.3",
         "z-ai/glm-5.3-flash", "z-ai/glm-5.3-flashx", "z-ai/glm-5.2",
         "z-ai/glm-5.1", "z-ai/glm-5", "z-ai/glm-4.7",
-        "z-ai/glm-4.6", "z-ai/glm-4.5-air", "moonshotai/kimi-k3",
+        "z-ai/glm-4.6", "z-ai/glm-4.5-air", "moonshotai/kimi-k3", "moonshotai/kimi-k3.2-flash",
         "moonshotai/kimi-k3.1-pro", "moonshotai/kimi-k2.7-code", "moonshotai/kimi-k2.6",
         "moonshotai/kimi-k2.5", "minimax/minimax-m4", "minimax/minimax-m3.1-flash",
         "minimax/minimax-m3", "minimax/minimax-m2.7", "minimax/minimax-m2.5",
@@ -115,7 +115,7 @@ _OPENROUTER_ONLY = {
     "ibm-granite/granite-4.2-8b", "inclusionai/ling-3.1-flash", "inclusionai/ling-3.2-air",
     "inclusionai/ling-3.2-flash", "meta-llama/llama-3.3-70b-instruct", "meta-llama/llama-4-maverick",
     "meta-llama/llama-4-scout", "meta/muse-ember-1.1", "meta/muse-glimmer-1.5",
-    "meta/muse-spark-1.1", "meta/muse-spark-1.2", "meta/muse-spark-1.3-contributor",
+    "meta/muse-spark-1.1", "meta/muse-spark-1.2",
     "meta/muse-wonder", "minimax/minimax-m2.5", "minimax/minimax-m2.7",
     "minimax/minimax-m3.1-flash", "minimax/minimax-m4", "mistralai/codestral-2508",
     "mistralai/ministral-14b-2512", "mistralai/mistral-5-flash", "mistralai/mistral-5-nano",
@@ -170,10 +170,11 @@ def _codex_curated_models() -> list[str]:
 # Static xAI fallback when the models.dev disk cache is empty (fresh install, offline first run).
 # Mirrors the xAI-direct IDs from $HERMES_HOME/models_dev_cache.json; the cache overrides it on the
 # next refresh. Models xAI retired on 2026-05-15 (grok-4*, grok-4-fast*, grok-4-1-fast*,
-# grok-code-fast-1) are excluded — see docs.x.ai/developers/migration/may-15-retirement.
+# grok-code-fast-1) are excluded — see docs.x.ai/developers/migration/may-15-retirement. So is
+# grok-build-0.1, off the xAI API since 2026-11-19 (docs.x.ai/developers/release-notes).
 _XAI_STATIC_FALLBACK: list[str] = [
-    "grok-4.6", "grok-build-0.1", "grok-4.5", "grok-4.3", "grok-4.20-0309-reasoning",
-    "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309",
+    "grok-4.6", "grok-4.5", "grok-4.3", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning",
+    "grok-4.20-multi-agent-0309",
 ]
 
 # Callable via xAI OAuth but omitted from models.dev and /v1/models listings. grok-4.6 / grok-4.5

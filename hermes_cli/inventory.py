@@ -154,7 +154,7 @@ def build_models_payload(
         probe_current_custom_provider=probe_current_custom_provider, for_picker=for_picker,
         excluded_providers=ctx.excluded_providers or [],
         non_blocking_catalogs=non_blocking_catalogs, fast_custom_probe=fast_custom_probe,
-        **({"incomplete_catalogs": incomplete_catalogs} if incomplete_catalogs is not None else {}),
+        **({"incomplete_catalogs": incomplete_catalogs} if incomplete_catalogs is not None else {}),  # ty: ignore[invalid-argument-type]
     )
 
     rows, local_row = inject_local_runtime_row(rows, ctx)
@@ -763,12 +763,56 @@ def _picker_provider_facts(slug: str, config: dict | None):
         return None
 
 
+def _configured_effort_level(model: str, reasoning: bool, overrides: Any) -> Optional[str]:
+    """The user's ``agent.reasoning_overrides`` level for a reasoning route: what a chat that picks
+    no level runs at (``hermes_constants.resolve_reasoning_config``), else None."""
+    if not reasoning:
+        return None
+    from hermes_constants import resolve_per_model_reasoning_effort
+
+    override = resolve_per_model_reasoning_effort(model, overrides)
+    if not override:
+        return None
+    return override["effort"] if override.get("enabled") else "none"
+
+
+def _model_context_limits(
+    slug: str, model: str, api_url: Optional[str], profile_limits: Any,
+) -> tuple[Optional[int], Optional[int]]:
+    """A model's context window and max output: the provider profile's declared limits, else the
+    display-window fallback, else models.dev (registry-only read, no network)."""
+    context = max_out = None
+    if profile_limits is not None:
+        try:
+            context = profile_limits.get_model_context_length(model)
+            max_out = profile_limits.get_max_tokens(model)
+        except Exception:
+            context = max_out = None
+    from hermes_cli.model_context_display import display_context_window
+
+    context = context or display_context_window(slug, model, profile_limits, api_url or "")
+    if not context or not max_out:
+        # Every provider, not just plugin profiles: models.dev carries the
+        # window for vendor-hosted models. Registry-only read, no network.
+        try:
+            from agent.models_dev import get_model_info
+
+            info = get_model_info(slug, model, allow_network=False)
+        except Exception:
+            info = None
+        if info is not None:
+            context = context or getattr(info, "context_window", None)
+            max_out = max_out or getattr(info, "max_output_tokens", None)
+    return (int(context) if context else None, int(max_out) if max_out else None)
+
+
 def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None) -> None:
     """Attach ``{model: {fast, reasoning, ...}}`` per row. ``reasoning`` defaults True when the catalog is
     silent (the dial is a no-op on models that ignore it; hiding it from a capable model is worse). A
     serving aggregator's detail overrides models.dev (adds ``can_disable_reasoning``). ``supported_efforts``
     is deliberately NOT forwarded — it under-reports levels that work. ``reasoning_efforts`` is the
-    model's explicit declaration (config ``reasoning_efforts`` or the managed catalog), present only then."""
+    model's explicit declaration (config ``reasoning_efforts`` or the managed catalog), present only then.
+    ``configured_effort`` is the user's ``agent.reasoning_overrides`` level for the model, present only then."""
     from agent.codex_service_tiers import (
         daybreak_offered, extended_context_window, persistent_offered, ultrafast_offered,
     )
@@ -794,6 +838,9 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
     _model_cfg = (metadata_config or {}).get("model")
     _app_server = isinstance(_model_cfg, dict) and str(
         _model_cfg.get("openai_runtime") or "").strip().lower() == "codex_app_server"
+
+    _agent_cfg = (metadata_config or {}).get("agent")
+    _effort_overrides = _agent_cfg.get("reasoning_overrides") if isinstance(_agent_cfg, dict) else None
 
     for row in rows:
         slug = row.get("slug") or ""
@@ -830,32 +877,11 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
             fast = resolve_fast_mode_overrides(
                 model, provider=slug, base_url=row.get("api_url")) is not None
             entry: dict[str, Any] = {"fast": fast, "reasoning": reasoning}
-            context = max_out = None
-            if profile_limits is not None:
-                try:
-                    context = profile_limits.get_model_context_length(model)
-                    max_out = profile_limits.get_max_tokens(model)
-                except Exception:
-                    context = max_out = None
-            from hermes_cli.model_context_display import display_context_window
-
-            context = context or display_context_window(slug, model, profile_limits, row.get("api_url") or "")
-            if not context or not max_out:
-                # Every provider, not just plugin profiles: models.dev carries the
-                # window for vendor-hosted models. Registry-only read, no network.
-                try:
-                    from agent.models_dev import get_model_info
-
-                    info = get_model_info(slug, model, allow_network=False)
-                except Exception:
-                    info = None
-                if info is not None:
-                    context = context or getattr(info, "context_window", None)
-                    max_out = max_out or getattr(info, "max_output_tokens", None)
+            context, max_out = _model_context_limits(slug, model, row.get("api_url"), profile_limits)
             if context:
-                entry["context_window"] = int(context)
+                entry["context_window"] = context
             if max_out:
-                entry["max_output"] = int(max_out)
+                entry["max_output"] = max_out
             if fast and model_supports_ultrafast(model) and ultrafast_offered(
                     model, provider=slug, base_url=row.get("api_url")):
                 entry["ultrafast"] = True
@@ -880,6 +906,10 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
                     entry["reasoning"] = False
                 elif detail:
                     entry["can_disable_reasoning"] = not detail.get("mandatory")
+
+            # After the serving catalog's verdict: a route without reasoning controls has no level to show.
+            if (configured := _configured_effort_level(model, entry["reasoning"], _effort_overrides)) is not None:
+                entry["configured_effort"] = configured
 
             caps[model] = entry
 
